@@ -1,0 +1,846 @@
+[
+  {
+    "group": "Account",
+    "label": "My application",
+    "roles": [
+      "PROVIDER",
+      "COORDINATOR"
+    ],
+    "method": "GET",
+    "path": "/applications/me",
+    "body": null,
+    "note": null
+  },
+  {
+    "group": "Account",
+    "label": "Revise application",
+    "roles": [
+      "PROVIDER",
+      "COORDINATOR"
+    ],
+    "method": "PATCH",
+    "path": "/applications/me",
+    "body": {
+      "background": "",
+      "attachmentRefs": []
+    },
+    "note": null
+  },
+  {
+    "group": "Account",
+    "label": "Agreement history",
+    "roles": [
+      "TOURIST",
+      "PROVIDER",
+      "COORDINATOR",
+      "ADMIN"
+    ],
+    "method": "GET",
+    "path": "/agreements/history",
+    "body": null,
+    "note": null
+  },
+  {
+    "group": "Account",
+    "label": "Accept new terms",
+    "roles": [
+      "TOURIST",
+      "PROVIDER",
+      "COORDINATOR"
+    ],
+    "method": "POST",
+    "path": "/agreements/accept",
+    "body": {
+      "version": ""
+    },
+    "note": null
+  },
+  {
+    "group": "Directory",
+    "label": "Browse providers",
+    "roles": [
+      "ALL"
+    ],
+    "method": "GET",
+    "path": "/providers",
+    "body": null,
+    "note": null
+  },
+  {
+    "group": "Directory",
+    "label": "Add service",
+    "roles": [
+      "PROVIDER"
+    ],
+    "method": "POST",
+    "path": "/services",
+    "body": {
+      "name": "",
+      "description": "",
+      "category": "ACCOMMODATION",
+      "priceCents": null,
+      "priceUnit": ""
+    },
+    "note": null
+  },
+  {
+    "group": "Directory",
+    "label": "Archive a listing",
+    "roles": [
+      "PROVIDER"
+    ],
+    "method": "DELETE",
+    "path": "/services/:serviceId",
+    "body": null,
+    "note": null,
+    "confirm": true
+  },
+  {
+    "group": "Bookings",
+    "label": "My bookings",
+    "roles": [
+      "TOURIST",
+      "PROVIDER"
+    ],
+    "method": "GET",
+    "path": "/bookings",
+    "body": null,
+    "note": null
+  },
+  {
+    "group": "Bookings",
+    "label": "Register reservation",
+    "roles": [
+      "TOURIST"
+    ],
+    "method": "POST",
+    "path": "/bookings",
+    "body": {
+      "providerId": "",
+      "serviceName": "",
+      "holder": "",
+      "reference": "",
+      "channel": "Direct",
+      "startsAt": "DATE",
+      "proof": "",
+      "serviceId": ""
+    },
+    "note": "Enter a booking reference or reservation proof. You can attach a receipt after creating the reservation."
+  },
+  {
+    "group": "Bookings",
+    "label": "Verify booking",
+    "roles": [
+      "PROVIDER"
+    ],
+    "method": "PATCH",
+    "path": "/bookings/:bookingId/review",
+    "body": {
+      "decision": "VERIFIED",
+      "policy": "",
+      "actions": [
+        "LATE_ARRIVAL",
+        "RESCHEDULE",
+        "CANCEL",
+        "CANCEL_WITH_REFUND",
+        "ALTERNATIVE"
+      ]
+    },
+    "note": null
+  },
+  {
+    "group": "Bookings",
+    "label": "Reject booking",
+    "roles": [
+      "PROVIDER"
+    ],
+    "method": "PATCH",
+    "path": "/bookings/:bookingId/review",
+    "body": {
+      "decision": "REJECTED",
+      "reason": ""
+    },
+    "note": null
+  },
+  {
+    "group": "Bookings",
+    "label": "Version booking policy",
+    "roles": [
+      "PROVIDER"
+    ],
+    "method": "PATCH",
+    "path": "/bookings/:bookingId/policy",
+    "body": {
+      "policy": ""
+    },
+    "note": null
+  },
+  {
+    "group": "Cases",
+    "label": "List cases",
+    "roles": [
+      "TOURIST",
+      "COORDINATOR",
+      "ADMIN"
+    ],
+    "method": "GET",
+    "path": "/cases",
+    "body": null,
+    "note": null
+  },
+  {
+    "group": "Cases",
+    "label": "Case detail",
+    "roles": [
+      "TOURIST",
+      "COORDINATOR",
+      "ADMIN"
+    ],
+    "method": "GET",
+    "path": "/cases/:caseId",
+    "body": null,
+    "note": null
+  },
+  {
+    "group": "Cases",
+    "label": "Case history",
+    "roles": [
+      "TOURIST",
+      "COORDINATOR",
+      "ADMIN"
+    ],
+    "method": "GET",
+    "path": "/cases/:caseId/history",
+    "body": null,
+    "note": null
+  },
+  {
+    "group": "Disruptions",
+    "label": "Report disruption",
+    "roles": [
+      "TOURIST"
+    ],
+    "method": "POST",
+    "path": "/disruptions",
+    "body": {
+      "type": "FLAT_TIRE",
+      "occurredAt": "PAST",
+      "location": "",
+      "impact": "",
+      "evidence": ""
+    },
+    "note": null
+  },
+  {
+    "group": "Disruptions",
+    "label": "My disruptions",
+    "roles": [
+      "TOURIST"
+    ],
+    "method": "GET",
+    "path": "/disruptions",
+    "body": null,
+    "note": null
+  },
+  {
+    "group": "Disruptions",
+    "label": "Attach private evidence",
+    "roles": [
+      "TOURIST"
+    ],
+    "method": "POST",
+    "path": "/disruptions/:reportId/files",
+    "body": null,
+    "note": null
+  },
+  {
+    "group": "Disruptions",
+    "label": "List evidence files",
+    "roles": [
+      "TOURIST",
+      "COORDINATOR",
+      "ADMIN"
+    ],
+    "method": "GET",
+    "path": "/disruptions/:reportId/files",
+    "body": null,
+    "note": null
+  },
+  {
+    "group": "Disruptions",
+    "label": "Download evidence",
+    "roles": [
+      "TOURIST",
+      "COORDINATOR",
+      "ADMIN"
+    ],
+    "method": "GET",
+    "path": "/disruptions/:reportId/files/:fileId",
+    "body": null,
+    "note": null,
+    "binary": true
+  },
+  {
+    "group": "Disruptions",
+    "label": "Mark incident resolved",
+    "roles": [
+      "TOURIST"
+    ],
+    "method": "PATCH",
+    "path": "/disruptions/:reportId/resolved",
+    "body": null,
+    "note": null
+  },
+  {
+    "group": "Cases",
+    "label": "Create case",
+    "roles": [
+      "TOURIST"
+    ],
+    "method": "POST",
+    "path": "/cases",
+    "body": {
+      "reportId": "",
+      "items": [
+        {
+          "bookingId": "",
+          "action": "LATE_ARRIVAL",
+          "instructions": ""
+        }
+      ]
+    },
+    "note": "Choose the disruption report and add each verified reservation that needs help."
+  },
+  {
+    "group": "Cases",
+    "label": "Find a coordinator",
+    "roles": [
+      "TOURIST"
+    ],
+    "method": "PATCH",
+    "path": "/cases/:caseId/assign",
+    "body": {},
+    "note": null
+  },
+  {
+    "group": "Cases",
+    "label": "Coordinator availability",
+    "roles": [
+      "COORDINATOR"
+    ],
+    "method": "PATCH",
+    "path": "/coordinator/profile",
+    "body": {
+      "available": true,
+      "payoutReady": true,
+      "providerAffiliations": []
+    },
+    "note": "Choose whether you can accept new assignments and receive payouts."
+  },
+  {
+    "group": "Cases",
+    "label": "Review eligibility",
+    "roles": [
+      "COORDINATOR",
+      "ADMIN"
+    ],
+    "method": "PATCH",
+    "path": "/cases/:caseId/review",
+    "body": {
+      "decision": "ELIGIBLE",
+      "reason": ""
+    },
+    "note": null
+  },
+  {
+    "group": "Cases",
+    "label": "Does not qualify",
+    "roles": [
+      "COORDINATOR",
+      "ADMIN"
+    ],
+    "method": "PATCH",
+    "path": "/cases/:caseId/review",
+    "body": {
+      "decision": "REJECTED",
+      "reason": ""
+    },
+    "note": null
+  },
+  {
+    "group": "Cases",
+    "label": "Add incident update",
+    "roles": [
+      "TOURIST"
+    ],
+    "method": "POST",
+    "path": "/cases/:caseId/incident-updates",
+    "body": {
+      "note": "",
+      "reference": ""
+    },
+    "note": null
+  },
+  {
+    "group": "Cases",
+    "label": "Authorize coordinator",
+    "roles": [
+      "TOURIST"
+    ],
+    "method": "POST",
+    "path": "/cases/:caseId/authorize",
+    "body": {
+      "accepted": true
+    },
+    "note": "Review the coordinator and quote in the case details first. Confirm below to authorize the coordinator."
+  },
+  {
+    "group": "Cases",
+    "label": "Withdraw unpaid case",
+    "roles": [
+      "TOURIST"
+    ],
+    "method": "POST",
+    "path": "/cases/:caseId/withdraw",
+    "body": null,
+    "note": null,
+    "confirm": true
+  },
+  {
+    "group": "Negotiation",
+    "label": "Provider inbox",
+    "roles": [
+      "PROVIDER"
+    ],
+    "method": "GET",
+    "path": "/provider/requests",
+    "body": null,
+    "note": null
+  },
+  {
+    "group": "Negotiation",
+    "label": "Send request to provider",
+    "roles": [
+      "COORDINATOR"
+    ],
+    "method": "POST",
+    "path": "/items/:itemId/send",
+    "body": null,
+    "note": null
+  },
+  {
+    "group": "Negotiation",
+    "label": "Provider offer",
+    "roles": [
+      "PROVIDER"
+    ],
+    "method": "POST",
+    "path": "/items/:itemId/offers",
+    "body": {
+      "terms": "",
+      "proposedStart": "DATE",
+      "expiresAt": "SOON",
+      "additionalCents": 0,
+      "refundCents": 0
+    },
+    "note": null
+  },
+  {
+    "group": "Negotiation",
+    "label": "Provider refusal",
+    "roles": [
+      "PROVIDER"
+    ],
+    "method": "PATCH",
+    "path": "/items/:itemId/decline",
+    "body": {
+      "reason": ""
+    },
+    "note": null
+  },
+  {
+    "group": "Negotiation",
+    "label": "Decide on exact offer",
+    "roles": [
+      "TOURIST"
+    ],
+    "method": "PATCH",
+    "path": "/offers/:offerId/decision",
+    "body": {
+      "decision": "ACCEPTED"
+    },
+    "note": null
+  },
+  {
+    "group": "Negotiation",
+    "label": "Confirm accepted offer",
+    "roles": [
+      "PROVIDER"
+    ],
+    "method": "POST",
+    "path": "/offers/:offerId/confirm",
+    "body": null,
+    "note": null
+  },
+  {
+    "group": "Negotiation",
+    "label": "Close individual request",
+    "roles": [
+      "TOURIST"
+    ],
+    "method": "POST",
+    "path": "/items/:itemId/close",
+    "body": {
+      "outcome": "WITHDRAWN",
+      "reason": ""
+    },
+    "note": null
+  },
+  {
+    "group": "Negotiation",
+    "label": "Read case conversation",
+    "roles": [
+      "TOURIST",
+      "COORDINATOR"
+    ],
+    "method": "GET",
+    "path": "/cases/:caseId/messages",
+    "body": null,
+    "note": null
+  },
+  {
+    "group": "Negotiation",
+    "label": "Message tourist or coordinator",
+    "roles": [
+      "TOURIST",
+      "COORDINATOR"
+    ],
+    "method": "POST",
+    "path": "/cases/:caseId/messages",
+    "body": {
+      "text": ""
+    },
+    "note": null
+  },
+  {
+    "group": "Negotiation",
+    "label": "Read provider conversation",
+    "roles": [
+      "PROVIDER",
+      "COORDINATOR"
+    ],
+    "method": "GET",
+    "path": "/items/:itemId/messages",
+    "body": null,
+    "note": null
+  },
+  {
+    "group": "Negotiation",
+    "label": "Message provider or coordinator",
+    "roles": [
+      "PROVIDER",
+      "COORDINATOR"
+    ],
+    "method": "POST",
+    "path": "/items/:itemId/messages",
+    "body": {
+      "text": ""
+    },
+    "note": null
+  },
+  {
+    "group": "Negotiation",
+    "label": "Complete case",
+    "roles": [
+      "COORDINATOR"
+    ],
+    "method": "POST",
+    "path": "/cases/:caseId/complete",
+    "body": null,
+    "note": null
+  },
+  {
+    "group": "Payment",
+    "label": "Check payment",
+    "roles": [
+      "TOURIST",
+      "ADMIN"
+    ],
+    "method": "GET",
+    "path": "/cases/:caseId/payment",
+    "body": null,
+    "note": null
+  },
+  {
+    "group": "Payment",
+    "label": "Open Xendit test checkout",
+    "roles": [
+      "TOURIST"
+    ],
+    "method": "POST",
+    "path": "/cases/:caseId/checkout",
+    "body": null,
+    "note": "After checkout, return here to check the payment status."
+  },
+  {
+    "group": "Payment",
+    "label": "Simulate coordination payment",
+    "roles": [
+      "TOURIST"
+    ],
+    "method": "POST",
+    "path": "/cases/:caseId/demo-payment",
+    "body": null,
+    "note": "Local testing only. The app records a simulated coordination payment."
+  },
+  {
+    "group": "Payment",
+    "label": "Acknowledge completion",
+    "roles": [
+      "TOURIST"
+    ],
+    "method": "POST",
+    "path": "/cases/:caseId/acknowledge",
+    "body": null,
+    "note": null
+  },
+  {
+    "group": "Payment",
+    "label": "File dispute",
+    "roles": [
+      "TOURIST"
+    ],
+    "method": "POST",
+    "path": "/cases/:caseId/disputes",
+    "body": {
+      "reason": ""
+    },
+    "note": null
+  },
+  {
+    "group": "Administration",
+    "label": "Review queue",
+    "roles": [
+      "ADMIN"
+    ],
+    "method": "GET",
+    "path": "/admin/applications",
+    "body": null,
+    "note": null
+  },
+  {
+    "group": "Administration",
+    "label": "Decide application",
+    "roles": [
+      "ADMIN"
+    ],
+    "method": "PATCH",
+    "path": "/admin/applications/:userId",
+    "body": {
+      "decision": "APPROVED",
+      "reason": ""
+    },
+    "note": null
+  },
+  {
+    "group": "Administration",
+    "label": "Find coordinator IDs",
+    "roles": [
+      "ADMIN"
+    ],
+    "method": "GET",
+    "path": "/admin/coordinators",
+    "body": null,
+    "note": null
+  },
+  {
+    "group": "Administration",
+    "label": "Assign or replace coordinator",
+    "roles": [
+      "ADMIN"
+    ],
+    "method": "PATCH",
+    "path": "/cases/:caseId/assign",
+    "body": {
+      "coordinatorId": "",
+      "reason": ""
+    },
+    "note": null
+  },
+  {
+    "group": "Administration",
+    "label": "Resolve dispute",
+    "roles": [
+      "ADMIN"
+    ],
+    "method": "PATCH",
+    "path": "/disputes/:disputeId/resolve",
+    "body": {
+      "resolution": "",
+      "refundCents": 0,
+      "refundReference": ""
+    },
+    "note": "Enter a refund reference only after the refund is handled externally."
+  },
+  {
+    "group": "Administration",
+    "label": "Set payout hold",
+    "roles": [
+      "ADMIN"
+    ],
+    "method": "PATCH",
+    "path": "/cases/:caseId/payout-hold",
+    "body": {
+      "reason": ""
+    },
+    "note": "Explain why this payout should be put on hold."
+  },
+  {
+    "group": "Administration",
+    "label": "Record payout",
+    "roles": [
+      "ADMIN"
+    ],
+    "method": "POST",
+    "path": "/cases/:caseId/demo-payout",
+    "body": {
+      "reference": ""
+    },
+    "note": null
+  },
+  {
+    "group": "Administration",
+    "label": "Publish agreement",
+    "roles": [
+      "ADMIN"
+    ],
+    "method": "POST",
+    "path": "/admin/agreements",
+    "body": {
+      "role": "TOURIST",
+      "version": "",
+      "terms": {}
+    },
+    "note": "Choose the role, edit its current terms, then enter a new version."
+  },
+  {
+    "group": "Directory",
+    "label": "Edit a listing",
+    "roles": [
+      "PROVIDER"
+    ],
+    "method": "PATCH",
+    "path": "/services/:serviceId",
+    "body": {
+      "name": "",
+      "description": "",
+      "category": "",
+      "priceCents": null,
+      "priceUnit": ""
+    },
+    "note": null
+  },
+  {
+    "group": "Bookings",
+    "label": "Remove pending submission",
+    "roles": [
+      "TOURIST"
+    ],
+    "method": "DELETE",
+    "path": "/bookings/:bookingId",
+    "body": null,
+    "note": null,
+    "confirm": true
+  },
+  {
+    "group": "Disruptions",
+    "label": "Add an evidence reference",
+    "roles": [
+      "TOURIST"
+    ],
+    "method": "PATCH",
+    "path": "/disruptions/:reportId/evidence",
+    "body": {
+      "evidence": ""
+    },
+    "note": null
+  },
+  {
+    "group": "Disruptions",
+    "label": "Remove an evidence file",
+    "roles": [
+      "TOURIST"
+    ],
+    "method": "DELETE",
+    "path": "/disruptions/:reportId/files/:fileId",
+    "body": null,
+    "note": null,
+    "confirm": true
+  },
+  {
+    "group": "Cases",
+    "label": "Review coordinator profile",
+    "roles": [
+      "COORDINATOR"
+    ],
+    "method": "GET",
+    "path": "/coordinator/profile",
+    "body": null,
+    "note": null
+  },
+  {
+    "group": "Cases",
+    "label": "Request more information",
+    "roles": [
+      "COORDINATOR",
+      "ADMIN"
+    ],
+    "method": "PATCH",
+    "path": "/cases/:caseId/review",
+    "body": {
+      "decision": "NEEDS_INFORMATION",
+      "reason": ""
+    },
+    "note": null
+  },
+  {
+    "group": "Negotiation",
+    "label": "Decline offer",
+    "roles": [
+      "TOURIST"
+    ],
+    "method": "PATCH",
+    "path": "/offers/:offerId/decision",
+    "body": {
+      "decision": "DECLINED"
+    },
+    "note": null
+  },
+  {
+    "group": "Negotiation",
+    "label": "Close unreachable request",
+    "roles": [
+      "COORDINATOR"
+    ],
+    "method": "POST",
+    "path": "/items/:itemId/close",
+    "body": {
+      "outcome": "UNREACHABLE",
+      "reason": ""
+    },
+    "note": null
+  },
+  {
+    "group": "Administration",
+    "label": "Release payout hold",
+    "roles": [
+      "ADMIN"
+    ],
+    "method": "PATCH",
+    "path": "/cases/:caseId/payout-hold",
+    "body": {
+      "reason": null
+    },
+    "note": null
+  }
+]

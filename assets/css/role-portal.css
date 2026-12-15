@@ -1,0 +1,1126 @@
+/* Shared presentation for the four authenticated workspaces. */
+.role-portal {
+  --color-navy: #0d2e3d;
+  --color-action: #16445b;
+  --color-pressed: #236781;
+  --color-page: #f3f8fb;
+  --color-line: #dce7ed;
+  --color-ink: #4c6572;
+  --color-blue-50: #eaf5fa;
+  --color-blue-100: #dceef4;
+  --color-blue-200: #a9ddf2;
+  --color-blue-300: #a4cbdc;
+  --portal-surface: #fbfdfe;
+  --portal-section: #f4f9fb;
+  --portal-radius: 8px;
+  --portal-control-radius: 6px;
+  --portal-gap: 13px;
+  --portal-inset: clamp(13px, 1.6vw, 20px);
+  --portal-shadow: 0 2px 8px rgb(13 46 61 / 4.5%);
+
+  display: flex;
+  min-height: 100dvh;
+  flex-direction: column;
+  background: var(--color-page);
+  color: var(--color-navy);
+}
+
+.role-portal .portal-header {
+  border-bottom: 1px solid var(--color-line);
+  background: linear-gradient(110deg, #f9fcfd, #e7f3f8);
+}
+
+.role-portal .portal-page-wrap {
+  width: 100%;
+  padding-inline: clamp(12px, 2vw, 30px);
+}
+
+.role-portal .portal-header-row {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) auto;
+  min-height: 60px;
+  align-items: center;
+  gap: clamp(8px, 1.6vw, 20px);
+}
+
+.role-portal .portal-page-location {
+  font-family: var(--font-display);
+  font-size: clamp(.875rem, .8rem + .25vw, 1rem);
+  font-weight: 800;
+  overflow-wrap: anywhere;
+}
+
+.role-portal .portal-account-summary {
+  display: none;
+  justify-items: center;
+  gap: 10px;
+  border-bottom: 1px solid rgb(189 213 223 / .2);
+  padding: 4px 6px 17px;
+  text-align: center;
+}
+
+.role-portal .portal-account-summary .portal-avatar {
+  width: 60px;
+  height: 60px;
+  border: 4px solid var(--color-action);
+  box-shadow: 0 0 0 1px rgb(185 218 231 / .24), 0 6px 15px rgb(5 26 35 / .36);
+}
+
+.role-portal .portal-account-text {
+  display: grid;
+  min-width: 0;
+  gap: 3px;
+  line-height: 1.3;
+  overflow-wrap: anywhere;
+}
+
+.role-portal .portal-account-text strong {
+  font-family: var(--font-display);
+  font-size: 1.0625rem;
+  font-weight: 800;
+}
+
+.role-portal .portal-account-text small {
+  color: #bdd5df;
+  font-size: .75rem;
+}
+
+.role-portal .portal-avatar {
+  display: grid;
+  width: 40px;
+  height: 40px;
+  flex: none;
+  place-items: center;
+  overflow: hidden;
+  border: 1px solid var(--color-line);
+  border-radius: 50%;
+  background: var(--color-blue-50);
+  color: var(--color-action);
+  font-weight: 800;
+}
+
+.role-portal .portal-avatar img {
+  width: 100%;
+  height: 100%;
+  object-fit: cover;
+}
+
+.role-portal .portal-brand {
+  display: inline-flex;
+  width: min(154px, 40vw);
+  min-height: 44px;
+  align-items: center;
+  border-radius: 8px;
+}
+
+.role-portal .portal-brand img {
+  display: block;
+  width: 100%;
+  height: auto;
+  transition: opacity 160ms ease;
+}
+
+.role-portal .portal-brand:hover img {
+  opacity: .78;
+}
+
+.role-portal .portal-shell {
+  display: grid;
+  flex: 1;
+  grid-template-columns: minmax(0, 1fr);
+  grid-template-rows: auto 1fr;
+}
+
+.role-portal .portal-sidebar {
+  min-width: 0;
+  background: var(--color-navy);
+  background-image: radial-gradient(ellipse at 50% 10%, var(--color-action), transparent 60%);
+  color: white;
+}
+
+.role-portal .portal-sidebar-inner {
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+  padding: 7px clamp(12px, 2vw, 24px);
+}
+
+.role-portal .portal-sidebar-heading {
+  display: flex;
+  grid-area: brand;
+  align-items: center;
+  justify-content: space-between;
+  gap: 10px;
+  padding-inline: 4px;
+}
+
+.role-portal .portal-sidebar-brand {
+  min-height: 44px;
+  text-align: left;
+}
+
+.role-portal .portal-sidebar-brand .portal-brand {
+  width: min(144px, 34vw);
+}
+
+.role-portal .portal-sidebar-brand img {
+  filter: brightness(0) invert(1);
+}
+
+.role-portal .portal-sidebar .portal-account {
+  display: contents;
+}
+
+.role-portal .portal-sidebar-inner:has(> .portal-navigation[data-expanded='true']) .portal-account-summary {
+  display: grid;
+}
+
+.role-portal .portal-menu-button {
+  display: grid;
+  min-width: 44px;
+  min-height: 44px;
+  place-items: center;
+  border: 1px solid rgb(173 214 232 / .4);
+  border-radius: 10px;
+  background: rgb(255 255 255 / .07);
+  color: #fff;
+  transition: background-color 160ms ease;
+}
+
+.role-portal .portal-menu-button:hover,
+.role-portal .portal-menu-button[aria-expanded='true'] {
+  background: var(--color-action);
+}
+
+.role-portal .portal-navigation {
+  display: none;
+  grid-area: navigation;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  gap: 5px;
+}
+
+.role-portal .portal-navigation[data-expanded='true'] {
+  display: grid;
+  padding-block-end: 6px;
+}
+
+.role-portal .portal-nav-link {
+  display: grid;
+  min-height: 44px;
+  grid-template-columns: 20px minmax(0, 1fr);
+  align-items: center;
+  gap: 10px;
+  border: 1px solid transparent;
+  border-radius: 7px;
+  padding: 8px 10px;
+  color: #e4f1f6;
+  text-align: left;
+  font-size: .875rem;
+  font-weight: 650;
+  line-height: 1.3;
+  transition: background-color 160ms ease, border-color 160ms ease, color 160ms ease;
+}
+
+.role-portal .portal-nav-link svg {
+  justify-self: center;
+  color: #b5d9e8;
+}
+
+.role-portal .portal-nav-link:hover {
+  background: var(--color-action);
+  color: white;
+}
+
+.role-portal .portal-nav-profile {
+  border-top-color: rgb(189 213 223 / .18);
+}
+
+.role-portal .portal-nav-link[aria-current] {
+  border-color: #40859d;
+  background: var(--color-pressed);
+  color: white;
+  box-shadow: inset 2px 0 var(--color-blue-200), 0 3px 12px rgb(5 26 35 / 22%);
+}
+
+.role-portal .portal-nav-link[aria-current] svg {
+  color: white;
+}
+
+.role-portal .portal-sidebar button:focus-visible {
+  outline-color: var(--color-blue-200);
+}
+
+.role-portal .portal-workspace {
+  display: flex;
+  min-width: 0;
+  flex-direction: column;
+  background: linear-gradient(180deg, #e7f2f7, var(--color-page) 28rem);
+}
+
+.role-portal .portal-content {
+  min-width: 0;
+  flex: 1;
+  padding-block: clamp(13px, 2vw, 24px);
+  overflow-wrap: anywhere;
+}
+
+.role-portal .portal-content > .grid {
+  gap: var(--portal-gap);
+}
+
+.role-portal :is(.portal-stack, .portal-dashboard, .portal-case-detail, .portal-case-outcomes, .portal-record-layout) {
+  display: grid;
+  min-width: 0;
+  align-content: start;
+  gap: var(--portal-gap);
+}
+
+.role-portal :is(.portal-page-heading, .portal-card-header) {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: flex-start;
+  justify-content: space-between;
+  gap: 8px 14px;
+}
+
+.role-portal .portal-page-heading > div:first-child {
+  min-width: 0;
+}
+
+.role-portal :is(.portal-page-heading h1, .portal-card-header h2, .portal-card-header h3, .portal-case-outcomes h2) {
+  font-family: var(--font-display);
+  font-weight: 800;
+  line-height: 1.2;
+}
+
+.role-portal .portal-page-heading h1 { font-size: clamp(1.4rem, 1.15rem + 1vw, 1.9rem); }
+.role-portal .portal-card-header h2 { font-size: clamp(1.125rem, 1rem + .55vw, 1.5rem); }
+.role-portal .portal-card-header h3 { font-size: 1rem; }
+
+.role-portal .portal-page-heading p {
+  max-width: 65ch;
+}
+
+.role-portal .portal-stats {
+  display: grid;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  gap: clamp(8px, 1.3vw, 16px);
+}
+
+.role-portal .portal-stat {
+  position: relative;
+  display: grid;
+  min-width: 0;
+  min-height: 100%;
+  grid-template-columns: auto minmax(0, 1fr);
+  align-items: center;
+  gap: clamp(7px, 1.2vw, 13px);
+  border: 1px solid var(--color-line);
+  border-radius: var(--portal-radius);
+  padding: clamp(9px, 1.3vw, 19px);
+  background: var(--portal-surface);
+  box-shadow: var(--portal-shadow);
+  text-align: left;
+  transition: border-color 160ms ease, background-color 160ms ease, box-shadow 160ms ease;
+}
+
+.role-portal button.portal-stat:hover {
+  border-color: var(--color-blue-300);
+  background: var(--color-blue-50);
+  box-shadow: 0 6px 15px rgb(13 46 61 / 10%);
+}
+
+.role-portal .portal-stat-icon {
+  display: grid;
+  width: clamp(29px, 3.1vw, 39px);
+  aspect-ratio: 1;
+  place-items: center;
+  border-radius: 50%;
+  background: var(--color-action);
+  color: white;
+}
+
+.role-portal .portal-stat-arrow {
+  position: absolute;
+  right: 9px;
+  bottom: 9px;
+  color: var(--color-pressed);
+}
+
+.role-portal .portal-stat-text {
+  display: grid;
+  min-width: 0;
+  gap: 4px;
+}
+
+.role-portal .portal-stat-value {
+  font-family: var(--font-display);
+  font-size: clamp(1.25rem, .95rem + 1.2vw, 1.85rem);
+  line-height: 1.1;
+  font-variant-numeric: tabular-nums;
+}
+
+.role-portal .portal-stat-label {
+  color: var(--color-ink);
+  font-size: clamp(.75rem, .65rem + .28vw, .875rem);
+  font-weight: 700;
+  line-height: 1.3;
+}
+
+.role-portal .portal-chart {
+  display: grid;
+  min-width: 0;
+  grid-template-rows: auto 1fr;
+}
+
+.role-portal :is(.portal-chart, .portal-calendar) h2 {
+  font-family: var(--font-display);
+  font-size: 1.125rem;
+  font-weight: 800;
+}
+
+.role-portal .portal-chart-bars {
+  position: relative;
+  display: grid;
+  grid-template-columns: repeat(var(--portal-chart-columns), minmax(0, 1fr));
+  grid-template-rows: minmax(136px, 1fr) auto;
+  gap: 8px;
+  margin-top: 27px;
+}
+
+.role-portal .portal-chart-bars::before {
+  position: absolute;
+  inset: 0;
+  grid-area: 1 / 1 / 2 / -1;
+  border-bottom: 1px solid var(--color-line);
+  background: repeating-linear-gradient(to top, transparent 0 calc(25% - 1px), var(--color-line) calc(25% - 1px) 25%);
+  content: '';
+  pointer-events: none;
+}
+
+.role-portal .portal-chart-item {
+  display: grid;
+  grid-row: 1 / -1;
+  grid-template-rows: minmax(136px, 1fr) auto;
+  grid-template-rows: subgrid;
+  min-width: 0;
+}
+
+.role-portal .portal-chart-track {
+  position: relative;
+  grid-row: 1;
+}
+
+.role-portal .portal-chart-bar {
+  position: absolute;
+  inset: auto auto 0 50%;
+  width: min(38px, 42%);
+  height: var(--portal-bar-fill);
+  transform: translateX(-50%);
+  border-radius: 6px 6px 0 0;
+  background: linear-gradient(to top, var(--color-pressed), var(--color-action));
+}
+
+.role-portal .portal-chart-value {
+  position: absolute;
+  bottom: calc(var(--portal-bar-fill) + 3px);
+  left: 50%;
+  transform: translateX(-50%);
+  color: var(--color-action);
+  font-size: .8rem;
+  font-variant-numeric: tabular-nums;
+}
+
+.role-portal .portal-chart-label {
+  grid-row: 2;
+  color: var(--color-ink);
+  text-align: center;
+  font-size: .75rem;
+  font-weight: 600;
+  line-height: 1.35;
+}
+
+.role-portal .portal-chart-empty {
+  display: grid;
+  min-height: 120px;
+  place-items: center;
+  margin-top: 12px;
+  border: 1px dashed var(--color-line);
+  border-radius: 8px;
+  padding: 12px;
+  background: var(--color-page);
+  color: var(--color-ink);
+  text-align: center;
+  font-size: .875rem;
+}
+
+.role-portal .portal-dashboard-detail {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  justify-content: space-between;
+  gap: 12px;
+}
+
+.role-portal .portal-dashboard-detail h2 {
+  font-family: var(--font-display);
+  font-size: 1.0625rem;
+  font-weight: 800;
+}
+
+.role-portal .portal-dashboard-detail p {
+  margin-top: 4px;
+  color: var(--color-ink);
+  font-size: .875rem;
+}
+
+.role-portal .portal-card,
+.role-portal .portal-dialog {
+  border-color: var(--color-line);
+  border-radius: var(--portal-radius);
+  box-shadow: var(--portal-shadow);
+}
+
+.role-portal .portal-card { background: var(--portal-surface); }
+.role-portal .portal-panel { padding: var(--portal-inset); }
+
+.role-portal .portal-detail-card > .portal-card-header {
+  border-bottom: 1px solid var(--color-line);
+  border-radius: calc(var(--portal-radius) - 1px) calc(var(--portal-radius) - 1px) 0 0;
+  padding: 14px var(--portal-inset);
+  background: var(--portal-section);
+}
+
+.role-portal .portal-card-body {
+  display: grid;
+  min-width: 0;
+  gap: var(--portal-gap);
+  padding: var(--portal-inset);
+}
+
+.role-portal .portal-dialog {
+  border: 1px solid var(--color-line);
+  box-shadow: 0 24px 64px rgb(13 46 61 / 22%);
+}
+
+.role-portal .portal-dialog::backdrop {
+  background: rgb(13 46 61 / 58%);
+}
+
+.role-portal .portal-picture-dialog {
+  width: min(440px, calc(100% - 24px));
+  max-height: 88dvh;
+  margin: auto;
+  overflow: auto;
+  padding: clamp(16px, 4vw, 24px);
+  background: var(--portal-surface);
+  color: var(--color-navy);
+}
+
+.role-portal .portal-dialog-close {
+  display: grid;
+  width: 40px;
+  height: 40px;
+  flex: none;
+  place-items: center;
+  border-radius: 8px;
+}
+
+.role-portal .portal-dialog-close:hover {
+  background: var(--color-blue-50);
+}
+
+.role-portal .portal-picture-preview {
+  display: flex;
+  align-items: center;
+  gap: 14px;
+  border: 1px solid var(--color-line);
+  border-radius: 12px;
+  padding: 12px;
+  background: var(--color-page);
+  overflow-wrap: anywhere;
+}
+
+.role-portal .portal-picture-preview .portal-avatar {
+  width: 64px;
+  height: 64px;
+  border-color: var(--color-blue-300);
+  font-size: 1.25rem;
+}
+
+.role-portal .portal-picture-file {
+  width: 100%;
+  min-width: 0;
+  padding: 6px;
+  border: 1px solid var(--color-line);
+  border-radius: 9px;
+  font-size: .8125rem;
+  font-weight: 500;
+}
+
+.role-portal .portal-picture-file::file-selector-button {
+  margin-right: 8px;
+  border: 0;
+  border-radius: 6px;
+  padding: 7px 10px;
+  background: var(--color-blue-50);
+  color: var(--color-action);
+  font-weight: 700;
+  cursor: pointer;
+}
+
+.role-portal :is(.portal-picture-primary, .portal-picture-secondary, .portal-picture-remove) {
+  display: inline-flex;
+  min-height: 44px;
+  align-items: center;
+  justify-content: center;
+  gap: 6px;
+  border: 1px solid var(--color-line);
+  border-radius: 9px;
+  padding: 7px 11px;
+  font-size: .8125rem;
+  font-weight: 750;
+}
+
+.role-portal .portal-picture-primary {
+  border-color: var(--color-action);
+  background: var(--color-action);
+  color: white;
+}
+
+.role-portal .portal-picture-primary:hover:not(:disabled) {
+  background: var(--color-pressed);
+}
+
+.role-portal .portal-picture-secondary:hover:not(:disabled) {
+  background: var(--color-blue-50);
+}
+
+.role-portal .portal-picture-remove {
+  margin-inline-end: auto;
+  border-color: transparent;
+  color: #9d2727;
+}
+
+.role-portal .portal-picture-remove:hover:not(:disabled) {
+  background: #fff0f0;
+}
+
+.role-portal .portal-picture-dialog button:disabled {
+  opacity: .55;
+  cursor: not-allowed;
+}
+
+.role-portal .portal-heading h2 {
+  font-size: clamp(1.25rem, 1.03rem + .9vw, 1.7rem);
+  font-weight: 800;
+  line-height: 1.2;
+}
+
+.role-portal .portal-heading p {
+  max-width: 66ch;
+  color: var(--color-ink);
+  font-size: .875rem;
+  line-height: 1.6;
+}
+
+.role-portal .portal-content > .grid > .portal-heading h2,
+.role-portal .portal-content > .grid > :first-child:not(.portal-card) > .portal-heading h2 {
+  font-size: clamp(1.5rem, 1.23rem + 1.1vw, 2rem);
+}
+
+.role-portal .portal-content .portal-note {
+  border-color: #d1e6ef;
+  border-inline-start: 3px solid #91bfd1;
+  border-radius: var(--portal-control-radius);
+  padding: 9px 12px;
+  color: var(--color-navy);
+  font-size: .8125rem;
+}
+
+.role-portal :is(.portal-button, .portal-input) { border-radius: var(--portal-control-radius); }
+.role-portal .portal-status { border-radius: 4px; }
+
+.role-portal .portal-input:hover:not(:disabled) {
+  border-color: var(--color-blue-300);
+}
+
+.role-portal :is(.portal-input, .portal-picture-file):focus-visible,
+.role-portal :is(button, select, summary, a):focus-visible {
+  outline: 2px solid var(--color-pressed);
+  outline-offset: 3px;
+}
+
+.role-portal .portal-button {
+  transition: background-color 160ms ease, border-color 160ms ease, color 160ms ease, box-shadow 160ms ease;
+}
+
+.role-portal .portal-button[data-kind='primary']:hover:not(:disabled) {
+  border-color: var(--color-pressed);
+  box-shadow: 0 5px 12px rgb(22 68 91 / 19%);
+}
+
+.role-portal .portal-button[data-kind='secondary']:hover:not(:disabled) {
+  border-color: var(--color-blue-300);
+  color: var(--color-navy);
+}
+
+.role-portal .portal-content button[aria-pressed],
+.role-portal button.portal-card,
+.role-portal .portal-content summary,
+.role-portal .portal-dialog button[aria-label='Close dialog'] {
+  transition: background-color 160ms ease, border-color 160ms ease, color 160ms ease, box-shadow 160ms ease;
+}
+
+.role-portal .portal-content button[aria-pressed]:hover,
+.role-portal button.portal-card:hover,
+.role-portal .portal-content summary:hover {
+  border-color: var(--color-blue-300);
+  background: var(--color-blue-50);
+}
+
+.role-portal .portal-content button[aria-pressed='true'] {
+  border-color: #86b7ca;
+  box-shadow: inset 3px 0 var(--color-pressed);
+}
+
+.role-portal .portal-record-layout { align-items: start; }
+.role-portal .portal-case-summary h2 { font-size: clamp(1.25rem, 1.08rem + .65vw, 1.65rem); }
+.role-portal .portal-case-outcomes h2 { font-size: 1.125rem; }
+
+.role-portal .portal-page-heading p,
+.role-portal .portal-case-outcomes header > p,
+.role-portal .portal-record-subtitle,
+.role-portal .portal-case-location {
+  color: var(--color-ink);
+  font-size: .8125rem;
+  line-height: 1.45;
+}
+
+.role-portal .portal-page-heading p,
+.role-portal .portal-case-outcomes header > p,
+.role-portal .portal-card-header .portal-record-subtitle { margin-top: 4px; }
+
+.role-portal .portal-record-list {
+  display: grid;
+  min-width: 0;
+  align-content: start;
+  gap: 4px;
+  border: 1px solid var(--color-line);
+  border-radius: var(--portal-radius);
+  padding: 4px;
+  background: var(--portal-surface);
+}
+
+.role-portal .portal-record-list li + li { border-top: 1px solid var(--color-line); padding-top: 4px; }
+
+.role-portal .portal-record-row {
+  display: grid;
+  width: 100%;
+  min-height: 44px;
+  gap: 3px;
+  border: 1px solid transparent;
+  border-radius: var(--portal-control-radius);
+  padding: 10px 12px;
+  text-align: left;
+  font-size: .875rem;
+}
+
+.role-portal .portal-record-row:hover { background: var(--portal-section); }
+.role-portal .portal-record-row:is([aria-pressed='true'], [aria-current='true']) {
+  border-color: #86b7ca;
+  background: var(--color-blue-50);
+  box-shadow: inset 3px 0 var(--color-pressed);
+}
+.role-portal .portal-record-row:focus-visible { outline-offset: -2px; }
+.role-portal .portal-record-row .portal-statuses { margin-top: 4px; }
+.role-portal .portal-record-group { margin: 6px 12px 2px; color: var(--color-ink); font-size: .75rem; font-weight: 800; }
+
+.role-portal .portal-record-reference {
+  color: var(--color-pressed);
+  font-size: .75rem;
+  font-weight: 800;
+  letter-spacing: .025em;
+}
+
+.role-portal .portal-statuses { display: flex; flex-wrap: wrap; gap: 5px; }
+.role-portal .portal-case-location { display: flex; align-items: flex-start; gap: 5px; margin-top: 4px; }
+
+.role-portal .portal-case-summary-body {
+  align-items: start;
+}
+
+.role-portal .portal-case-overview { display: grid; min-width: 0; gap: 12px; }
+.role-portal .portal-case-impact { max-width: 70ch; color: var(--color-ink); font-size: .875rem; line-height: 1.55; white-space: pre-line; }
+
+.role-portal .portal-case-facts {
+  display: grid;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  gap: 9px 18px;
+}
+
+.role-portal .portal-case-facts dt { color: var(--color-ink); font-size: .75rem; font-weight: 700; }
+.role-portal .portal-case-facts dd { margin-top: 2px; font-size: .875rem; line-height: 1.4; }
+.role-portal .portal-case-preferences { grid-column: 1 / -1; }
+
+.role-portal .portal-case-evidence {
+  border: 1px solid var(--color-line);
+  border-radius: var(--portal-radius);
+  padding: 12px;
+  background: var(--portal-section);
+}
+
+.role-portal .portal-case-evidence .evidence-list { grid-template-columns: minmax(0, 1fr); }
+.role-portal .portal-case-evidence .evidence-info { min-height: 38px; }
+
+.role-portal .portal-card-actions {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 8px;
+  border-top: 1px solid var(--color-line);
+  padding: 10px var(--portal-inset);
+}
+
+.role-portal .portal-card-actions:empty { display: none; }
+.role-portal .portal-case-outcomes { gap: 10px; }
+
+.role-portal .portal-booking-facts {
+  border-top: 1px solid var(--color-line);
+  padding-top: 10px;
+}
+
+.role-portal .portal-case-offer { border-radius: var(--portal-control-radius); }
+
+@media (max-width: 1029px) {
+  .role-portal .portal-record-layout > .portal-record-list {
+    max-height: min(32dvh, 260px);
+    overflow-y: auto;
+  }
+}
+
+@media (min-width: 1030px) {
+  .role-portal .portal-record-layout { grid-template-columns: clamp(190px, 17vw, 250px) minmax(0, 1fr); }
+}
+
+@media (min-width: 1260px) {
+  .role-portal .portal-case-summary-body { grid-template-columns: minmax(0, 1.6fr) minmax(220px, 1fr); }
+}
+
+.role-portal .portal-footer {
+  background: #edf5f8;
+}
+
+.role-portal .portal-footer .portal-brand {
+  width: min(120px, 38vw);
+}
+
+.role-portal .portal-dashboard-activity {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr);
+  align-items: stretch;
+  gap: clamp(10px, 1.4vw, 16px);
+}
+
+.role-portal :is(.portal-settings h2, .portal-calendar h2) {
+  display: flex;
+  align-items: center;
+  gap: 9px;
+  margin-bottom: 14px;
+  font-family: var(--font-display);
+  font-size: 1.125rem;
+  font-weight: 800;
+}
+
+.role-portal :is(.portal-settings h2, .portal-calendar h2) svg {
+  flex: none;
+  color: var(--color-pressed);
+}
+
+.role-portal .portal-settings-header {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  justify-content: space-between;
+  gap: 10px 14px;
+}
+
+.role-portal .portal-profile-picture-section {
+  border: 1px solid var(--color-line);
+  border-radius: var(--portal-control-radius);
+  padding: var(--portal-inset);
+  background: var(--portal-section);
+}
+
+.role-portal .portal-profile-group, .role-portal .portal-profile-terms {
+  margin-top: 16px;
+  border-top: 1px solid var(--color-line);
+  padding-top: 16px;
+}
+
+.role-portal .portal-profile-group h3 {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  font-weight: 800;
+}
+
+.role-portal .portal-profile-group h3 svg { color: var(--color-pressed); }
+.role-portal .portal-profile-picture { display: flex; align-items: center; gap: 12px; }
+.role-portal .portal-profile-picture .portal-avatar { width: clamp(56px, 7vw, 80px); height: clamp(56px, 7vw, 80px); font-size: 1.4rem; }
+.role-portal .portal-profile-picture h3 { font-weight: 800; }
+.role-portal .portal-profile-terms .portal-settings-toggle { display: inline-flex; align-items: center; gap: 8px; }
+.role-portal .portal-terms-dialog { max-height: min(640px, 85dvh); overflow: auto; }
+
+.role-portal .portal-settings-editor { margin-top: 16px; }
+
+.role-portal .portal-settings-toggle {
+  min-height: 44px;
+  border: 1px solid var(--color-blue-300);
+  border-radius: var(--portal-control-radius);
+  padding: 8px 14px;
+  background: var(--color-blue-50);
+  color: var(--color-action);
+  font-size: .875rem;
+  font-weight: 750;
+  transition: background-color 160ms ease, border-color 160ms ease;
+}
+
+.role-portal .portal-settings-toggle:hover,
+.role-portal .portal-settings-toggle[aria-expanded='true'] { border-color: var(--color-pressed); background: var(--color-blue-100); }
+
+.role-portal .portal-settings-fields {
+  display: grid;
+  min-width: 0;
+  gap: 14px;
+}
+
+.role-portal .portal-settings-fields label {
+  display: grid;
+  min-width: 0;
+  align-content: start;
+  gap: 6px;
+  font-size: .875rem;
+  font-weight: 700;
+}
+
+.role-portal .portal-settings-fields .portal-input {
+  min-width: 0;
+  width: 100%;
+  min-height: 42px;
+  border: 1px solid var(--color-line);
+  border-radius: 9px;
+  padding: 9px 11px;
+  background: rgb(255 255 255 / .45);
+  font-size: .875rem;
+  font-weight: 400;
+}
+
+.role-portal .portal-settings-fields input[readonly] { background: var(--color-page); }
+.role-portal .portal-settings-wide { grid-column: 1 / -1; }
+
+.role-portal .portal-settings-save {
+  display: inline-flex;
+  min-height: 44px;
+  align-items: center;
+  justify-content: center;
+  gap: 8px;
+  border-radius: 9px;
+  padding: 8px 15px;
+  background: var(--color-action);
+  color: white;
+  font-size: .875rem;
+  font-weight: 750;
+  transition: background-color 160ms ease;
+}
+
+.role-portal .portal-settings-save:hover:not(:disabled) { background: var(--color-pressed); }
+.role-portal .portal-settings-save:disabled { opacity: .58; cursor: not-allowed; }
+
+.role-portal .portal-payout-totals {
+  display: grid;
+  grid-template-columns: repeat(auto-fit, minmax(min(100%, 145px), 1fr));
+  gap: 9px;
+}
+
+.role-portal .portal-payout-totals > div {
+  border: 1px solid var(--color-line);
+  border-radius: 9px;
+  padding: 10px 12px;
+  background: var(--color-page);
+}
+
+.role-portal .portal-payout-totals dt { color: var(--color-ink); font-size: .8125rem; }
+.role-portal .portal-payout-totals dd { font-size: 1.15rem; font-weight: 800; font-variant-numeric: tabular-nums; }
+
+.role-portal .portal-calendar .portal-card-header h2 { margin-bottom: 0; }
+
+.role-portal .portal-calendar-clock {
+  display: grid;
+  gap: 2px;
+  border-radius: var(--portal-control-radius);
+  padding: 9px 12px;
+  background: var(--color-blue-50);
+  font-size: .8125rem;
+}
+
+.role-portal .portal-calendar-clock time { color: var(--color-action); font-size: .875rem; font-variant-numeric: tabular-nums; }
+
+.role-portal .portal-calendar-grid {
+  display: grid;
+  grid-template-columns: repeat(7, minmax(0, 1fr));
+  gap: 3px;
+  font-size: .8125rem;
+  font-variant-numeric: tabular-nums;
+}
+
+.role-portal .portal-calendar-grid > span {
+  display: grid;
+  min-height: 28px;
+  place-items: center;
+  border-radius: 7px;
+}
+
+.role-portal .portal-calendar-weekday { color: var(--color-ink); font-size: .6875rem; font-weight: 700; }
+.role-portal .portal-calendar-grid [aria-current='date'] { background: var(--color-action); color: white; font-weight: 800; }
+
+.role-portal .portal-inbox-list { display: grid; min-width: 0; align-content: start; gap: 6px; padding: 4px; }
+
+.role-portal .portal-inbox-search {
+  display: flex;
+  min-width: 0;
+  align-items: center;
+  gap: 7px;
+  margin: 4px;
+  border: 1px solid var(--color-line);
+  border-radius: var(--portal-control-radius);
+  padding: 0 9px;
+  background: var(--color-page);
+  color: var(--color-ink);
+}
+
+.role-portal .portal-inbox-search input { min-width: 0; width: 100%; min-height: 42px; font-size: .8125rem; }
+.role-portal .portal-inbox-threads { max-height: min(32dvh, 480px); overflow-y: auto; border: 0; padding: 0; }
+
+.role-portal .portal-inbox-threads .portal-record-row {
+  grid-template-columns: auto minmax(0, 1fr);
+  align-items: center;
+  gap: 8px;
+  transition: background-color 160ms ease, border-color 160ms ease;
+}
+
+.role-portal .portal-message-avatar {
+  display: grid;
+  width: 36px;
+  height: 36px;
+  flex: none;
+  place-items: center;
+  border-radius: 50%;
+  background: var(--color-action);
+  color: white;
+  font-size: .75rem;
+  font-weight: 800;
+}
+
+.role-portal .portal-thread-preview { display: grid; min-width: 0; gap: 3px; }
+.role-portal .portal-thread-preview strong { font-size: .875rem; }
+.role-portal .portal-thread-preview :is(small, span) { overflow: hidden; color: var(--color-ink); font-size: .75rem; text-overflow: ellipsis; white-space: nowrap; }
+.role-portal .portal-inbox-conversation { display: flex; min-width: 0; flex-direction: column; overflow: hidden; }
+.role-portal .portal-message-header { align-items: center; justify-content: flex-start; }
+.role-portal .portal-message-header h2 { font-size: 1rem; }
+.role-portal .portal-message-header p { color: var(--color-ink); font-size: .8125rem; }
+
+.role-portal .portal-message-history {
+  display: flex;
+  height: clamp(240px, 53vh, 510px);
+  flex-direction: column;
+  align-items: flex-start;
+  gap: 12px;
+  overflow-y: auto;
+  overscroll-behavior: contain;
+  padding: 16px;
+  background: #f7fbfd;
+}
+
+.role-portal .portal-message { max-width: 86%; border: 1px solid var(--color-line); border-radius: 11px 11px 11px 3px; padding: 9px 11px; background: white; font-size: .875rem; }
+.role-portal .portal-message p { white-space: pre-wrap; overflow-wrap: anywhere; }
+.role-portal .portal-message time { display: block; margin-top: 4px; color: var(--color-ink); font-size: .6875rem; }
+.role-portal .portal-message-own { align-self: flex-end; border-color: var(--color-action); border-radius: 11px 11px 3px 11px; background: var(--color-action); color: white; }
+.role-portal .portal-message-own time { color: #d6e9f1; }
+.role-portal .portal-message-compose { display: flex; align-items: flex-end; gap: 9px; border-top: 1px solid var(--color-line); padding: 12px; }
+.role-portal .portal-message-compose textarea { min-width: 0; flex: 1; resize: vertical; border: 1px solid var(--color-line); border-radius: var(--portal-control-radius); padding: 9px; font-size: .875rem; }
+.role-portal .portal-message-notice { display: grid; min-height: 110px; align-content: center; justify-items: start; gap: 10px; padding: 16px; color: var(--color-ink); font-size: .875rem; }
+.role-portal .portal-inbox-note { margin: 8px; color: var(--color-ink); font-size: .875rem; }
+.role-portal .portal-message-error { padding: 8px 16px; color: #8e2020; font-size: .875rem; }
+.role-portal .portal-inbox-empty { display: grid; min-height: 160px; place-content: center; justify-items: center; gap: 8px; padding: 16px; color: var(--color-ink); text-align: center; }
+
+@media (min-width: 600px) {
+  .role-portal .portal-settings-fields { grid-template-columns: repeat(2, minmax(0, 1fr)); }
+}
+
+@media (min-width: 1030px) {
+  .role-portal .portal-inbox-threads { max-height: min(51dvh, 480px); }
+}
+
+@media (min-width: 760px) {
+  .role-portal .portal-dashboard-activity { grid-template-columns: minmax(0, 1fr) minmax(230px, 31%); }
+}
+
+@media (prefers-reduced-motion: no-preference) {
+  .role-portal .portal-workspace {
+    background-size: 100% calc(100% + 45px);
+    animation: portal-background 20s ease-in-out 2 alternate;
+  }
+
+  @keyframes portal-background {
+    from { background-position: 0 0; }
+    to { background-position: 0 100%; }
+  }
+}
+
+@media (max-width: 540px) {
+  .role-portal .portal-header-row { min-height: 56px; }
+  .role-portal .portal-sign-out button { padding-inline: 8px; white-space: nowrap; }
+  .role-portal .portal-stat-arrow { display: none; }
+  .role-portal .portal-stat-icon svg { width: 16px; height: 16px; }
+  .role-portal .portal-chart-bars { grid-template-columns: minmax(0, 1fr); grid-template-rows: none; align-content: start; margin-top: 16px; gap: 11px; }
+  .role-portal .portal-chart-bars::before { display: none; }
+  .role-portal .portal-chart-item { grid-row: auto; grid-template-columns: minmax(0, 1fr) minmax(0, 1fr); grid-template-rows: auto; align-items: center; gap: 8px; }
+  .role-portal .portal-chart-label { grid-row: 1; text-align: left; }
+  .role-portal .portal-chart-track { grid-column: 2; height: 12px; margin-right: 24px; border-radius: 8px; background: var(--color-blue-50); }
+  .role-portal .portal-chart-bar { inset: 0 auto 0 0; width: var(--portal-bar-fill); height: 100%; transform: none; border-radius: 8px; }
+  .role-portal .portal-chart-value { inset: 50% -24px auto auto; transform: translateY(-50%); }
+}
+
+@media (min-width: 640px) {
+  .role-portal .portal-stats { grid-template-columns: repeat(4, minmax(0, 1fr)); }
+}
+
+@media (min-width: 640px) and (max-width: 899px) {
+  .role-portal .portal-navigation { grid-template-columns: repeat(auto-fit, minmax(135px, 1fr)); }
+}
+
+@media (min-width: 900px) {
+  .role-portal .portal-shell { grid-template-columns: clamp(190px, 17vw, 245px) minmax(0, 1fr); grid-template-rows: none; }
+  .role-portal .portal-sidebar-inner {
+    display: grid;
+    position: sticky;
+    top: 0;
+    height: 100dvh;
+    grid-template-areas: 'brand' 'account' 'navigation';
+    grid-template-columns: minmax(0, 1fr);
+    grid-template-rows: auto auto minmax(min-content, 1fr);
+    align-items: stretch;
+    gap: 11px;
+    overflow-y: auto;
+    padding: 16px clamp(14px, 1.5vw, 21px);
+  }
+  .role-portal .portal-sidebar-heading { justify-content: center; padding: 0; }
+  .role-portal .portal-sidebar-brand .portal-brand { width: 115px; }
+  .role-portal .portal-sidebar .portal-account { display: block; min-width: 0; grid-area: account; }
+  .role-portal .portal-account-summary { display: grid; }
+  .role-portal .portal-account-summary .portal-avatar { width: 76px; height: 76px; }
+  .role-portal .portal-menu-button { display: none; }
+  .role-portal :is(.portal-navigation, .portal-navigation[data-expanded='true']) { display: flex; flex-direction: column; padding-block-end: 0; }
+  .role-portal .portal-nav-profile { margin-top: auto; }
+}
