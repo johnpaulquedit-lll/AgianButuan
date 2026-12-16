@@ -7,6 +7,165 @@ const reportId = '396377bd-b7d1-4dd9-abc5-2764727b13af'
 const caseId = '01b19760-0e01-4faa-9098-4cabc4165652'
 const profilePicture = Buffer.from('iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAIAAACQd1PeAAAADElEQVR4nGP4z8AAAAMBAQDJ/pLvAAAAAElFTkSuQmCC', 'base64')
 
+test('a signed-in member accepts revised terms and can reopen the acceptance history', async ({ page }) => {
+  await prepare(page, 'TOURIST')
+  const current = { role: 'TOURIST', version: 'tourist-v2', terms: { Privacy: 'Keep evidence private.' } }
+  const original = { id: 'old-receipt', acceptedAt: '2026-12-01T00:00:00Z',
+    linkAgreementId: { ...current, version: 'tourist-v1', terms: { Privacy: 'Original privacy terms.' } } }
+  const accepted = { id: 'new-receipt', acceptedAt: '2026-12-20T00:00:00Z' }
+  let saved = false
+  await page.route('**/api/ag/agreements/**', route => {
+    const action = new URL(route.request().url()).pathname.split('/').at(-1)
+    if (action === 'current') return route.fulfill({ json: current })
+    if (action === 'history') return route.fulfill({ json: saved ? [{ ...accepted, linkAgreementId: current }, original] : [original] })
+    expect(route.request().method()).toBe('POST')
+    expect(route.request().postDataJSON()).toEqual({ version: current.version })
+    saved = true
+    return route.fulfill({ json: accepted })
+  })
+  await page.goto('/workspace/profile')
+  const open = page.getByRole('button', { name: 'Terms and Agreement' })
+  await open.click()
+  const dialog = page.getByRole('dialog', { name: 'Terms and Agreement' })
+  await dialog.getByText('tourist-v1', { exact: false }).click()
+  await expect(dialog.getByText('Original privacy terms.')).toBeVisible()
+  await dialog.getByRole('button', { name: 'Accept this agreement' }).click()
+  await expect(dialog.getByText('Agreement accepted.')).toBeVisible()
+  await dialog.getByRole('button', { name: 'Close agreement' }).click()
+  await open.click()
+  await expect(dialog.getByText('You have accepted this version.')).toBeVisible()
+  await expect(dialog.getByRole('heading', { name: 'Acceptance history' })).toBeVisible()
+})
+
+test('provider can download a receipt, revise a booking policy, and restore an archived listing', async ({ page }) => {
+  await prepare(page, 'PROVIDER')
+  const listing = { id: 'archived-listing', name: 'Private transfer', archived: true, priceCents: 5000, category: provider.category }
+  const filesPath = `/bookings/${booking.id}/files`
+  let policy = 'Original booking policy.'
+  await page.route('**/api/ag/**', route => {
+    const request = route.request()
+    const path = new URL(request.url()).pathname.slice('/api/ag'.length)
+    if (path === '/bookings') return route.fulfill({ json: [{ ...booking, policy }] })
+    if (path === filesPath) return route.fulfill({ json: [{ id: 'receipt', fileName: 'receipt.png', sizeBytes: profilePicture.length }] })
+    if (path === filesPath + '/receipt') return route.fulfill({ contentType: 'image/png', body: profilePicture })
+    if (path === `/bookings/${booking.id}/policy`) {
+      expect(request.method()).toBe('PATCH')
+      policy = request.postDataJSON().policy
+      return route.fulfill({ json: { policy } })
+    }
+    if (path === '/services') return route.fulfill({ json: [listing] })
+    if (path === '/services/' + listing.id) {
+      expect(request.method()).toBe('PATCH')
+      expect(request.postDataJSON()).toEqual({ archived: false })
+      listing.archived = false
+      return route.fulfill({ json: listing })
+    }
+    return route.fallback()
+  })
+  await page.goto('/workspace/booking-verification')
+  const download = page.waitForEvent('download')
+  await page.getByRole('button', { name: 'Download receipt.png' }).click()
+  expect((await download).suggestedFilename()).toBe('receipt.png')
+  await page.getByRole('button', { name: 'Update booking policy' }).click()
+  const editor = page.getByRole('dialog', { name: 'Update booking policy' })
+  await editor.getByLabel('Policy for this verified reservation').fill('Revised booking policy.')
+  await editor.getByRole('button', { name: 'Record decision' }).click()
+  await expect(page.getByText('Revised booking policy.', { exact: false })).toBeVisible()
+  await page.goto('/workspace/service-listings')
+  await expect(page.getByText('Archived', { exact: true })).toBeVisible()
+  await page.getByRole('button', { name: 'Restore listing' }).click()
+  await page.getByRole('button', { name: 'Restore service', exact: true }).click()
+  await expect(page.getByText('Active', { exact: true })).toBeVisible()
+})
+
+test('admin can save a refund reference and manage a payout hold on the selected case', async ({ page }) => {
+  await prepare(page, 'ADMIN')
+  const payment = { amountCents: 5000, commissionCents: 500, earningsCents: 4500, holdReason: null as string | null }
+  const settlement = { refundedCents: 0, commissionCents: 500, earningsCents: 4500 }
+  const dispute = { id: 'open-dispute', reason: 'Please review the coordination fee.', status: 'OPEN', resolution: '' }
+  const completed = { id: caseId, status: 'COMPLETED', report: { type: 'FLAT_TIRE' }, items: [], payment, acknowledgedAt: '2026-12-15T00:00:00Z', coordinator: { name: 'Coordinator' } }
+  let payout: { amountCents: number; reference: string } | undefined
+  await page.route('**/api/ag/**', route => {
+    const request = route.request()
+    const path = new URL(request.url()).pathname.slice('/api/ag'.length)
+    if (path === '/cases') return route.fulfill({ json: [completed] })
+    if (path === `/cases/${caseId}`) return route.fulfill({ json: completed })
+    if (path === `/cases/${caseId}/history`) return route.fulfill({ json: {
+      linkedDisputeCaseId: [dispute], linkedCaseSettlementCaseId: settlement, linkedPayoutRecordCaseId: payout,
+    } })
+    if (path === '/disputes/open-dispute/resolve') {
+      expect(request.postDataJSON()).toEqual({ resolution: 'Fee refund recorded.', refundCents: 1250, refundReference: 'REF-1250' })
+      Object.assign(dispute, { resolution: 'Fee refund recorded.', status: 'RESOLVED' })
+      Object.assign(settlement, { refundedCents: 1250, commissionCents: 375, earningsCents: 3375 })
+      return route.fulfill({ json: dispute })
+    }
+    if (path === `/cases/${caseId}/payout-hold`) {
+      payment.holdReason = request.postDataJSON().reason
+      return route.fulfill({ json: payment })
+    }
+    if (path === `/cases/${caseId}/demo-payout`) {
+      payout = { amountCents: settlement.earningsCents, ...request.postDataJSON() }
+      return route.fulfill({ json: payment })
+    }
+    return route.fallback()
+  })
+  await page.goto('/workspace/disputes')
+  await page.getByLabel('Resolution and recorded reason').fill('Fee refund recorded.')
+  await page.getByLabel('Coordination fee refunded').fill('12.50')
+  await page.getByLabel('External refund reference').fill('REF-1250')
+  await page.getByRole('button', { name: 'Record resolution' }).click()
+  await expect(page.getByRole('heading', { name: 'Resolved dispute' })).toBeVisible()
+  await page.goto('/workspace/settlements')
+  await page.getByRole('button', { name: 'Place payout hold' }).click()
+  await page.getByLabel('Reason for the manual hold').fill('Check settlement record.')
+  await page.getByRole('button', { name: 'Record decision' }).click()
+  await expect(page.getByRole('button', { name: 'Record test payout' })).toBeDisabled()
+  await page.getByRole('button', { name: 'Clear payout hold' }).click()
+  await page.getByRole('button', { name: 'Clear hold', exact: true }).click()
+  await page.getByLabel('Test payout reference').fill('PAYOUT-33')
+  await page.getByRole('button', { name: 'Record test payout' }).click()
+  await expect(page.getByText('PAYOUT-33', { exact: true })).toBeVisible()
+})
+
+test('tourist can update, resolve, and delete an unused disruption report', async ({ page }) => {
+  await prepare(page, 'TOURIST')
+  const report = { id: reportId, type: 'FLAT_TIRE', occurredAt: '2026-12-15T00:00:00Z',
+    location: 'Ampayon', impact: 'Delayed arrival', evidence: 'Initial reference', resolvedAt: null as string | null }
+  const path = `/disruptions/${reportId}`
+  let deleted = false
+  await page.route('**/api/ag/disruptions**', route => {
+    const request = route.request()
+    const resource = new URL(request.url()).pathname.slice('/api/ag'.length)
+    if (resource === '/disruptions') return route.fulfill({ json: deleted ? [] : [report] })
+    if (resource === path + '/files') return route.fulfill({ json: [] })
+    if (resource === path + '/evidence') {
+      expect(request.method()).toBe('PATCH')
+      report.evidence = request.postDataJSON().evidence
+      return route.fulfill({ json: report })
+    }
+    if (resource === path + '/resolved') {
+      expect(request.method()).toBe('PATCH')
+      report.resolvedAt = '2026-12-15T02:00:00Z'
+      return route.fulfill({ json: report })
+    }
+    expect(request.method()).toBe('DELETE')
+    deleted = true
+    return route.fulfill({ json: { id: reportId, deleted: true } })
+  })
+  await page.goto('/workspace/road-disruptions')
+  await page.getByRole('button', { name: 'Update written evidence' }).click()
+  await page.getByLabel('Evidence reference or explanation').fill('Traffic desk report')
+  await page.getByRole('button', { name: 'Record decision' }).click()
+  await expect(page.getByText('Traffic desk report')).toBeVisible()
+  await page.getByRole('button', { name: 'Mark resolved' }).click()
+  await page.getByRole('dialog').getByRole('button', { name: 'Mark resolved' }).click()
+  await expect(page.getByLabel('Saved disruption reports').locator('option:checked')).toContainText('Resolved')
+  await page.getByRole('button', { name: 'Delete unused report' }).click()
+  await page.getByRole('dialog').getByRole('button', { name: 'Delete report' }).click()
+  await expect(page.getByText('Disruption report deleted.')).toBeVisible()
+  await expect(page.getByLabel('Saved disruption reports')).toHaveCount(0)
+})
+
 async function prepare(page: Page, role?: string) {
   if (role) await page.addInitScript(() => {
     if (sessionStorage.getItem('e2e-session-seeded')) return
@@ -141,7 +300,7 @@ for (const [role, route, portal, heading, links] of [
   ['TOURIST', 'overview', 'Tourist', 'Welcome, Mia.', ['Overview', 'My bookings', 'Road disruptions', 'Coordination cases', 'Messages']],
   ['COORDINATOR', 'overview', 'Booking Coordinator', 'Coordinator overview', ['Overview', 'Assigned cases', 'Availability', 'Messages']],
   ['PROVIDER', 'branch-overview', 'Provider Representative', provider.name, ['Branch Overview', 'Service listings', 'Booking verification', 'Requests', 'Messages']],
-  ['ADMIN', 'applications', 'Administrator', 'Applications', ['Applications', 'Accounts', 'Cases', 'Disputes', 'Settlements', 'Agreements']],
+  ['ADMIN', 'overview', 'Administrator', 'Admin overview', ['Overview', 'Applications', 'Accounts', 'Cases', 'Disputes', 'Settlements', 'Agreements']],
 ] as const) {
   test(role + ' dashboard, picture editor, and sign-out', async ({ page }) => {
     await prepare(page, role)
@@ -1103,7 +1262,10 @@ test('administrator can manage account status and publish an agreement', async (
       requests.push(route.request().postDataJSON())
       return route.fulfill({ json: {} })
     }
-    return route.fulfill({ json: [{ id: 'member-1', name: 'Test Member', email: 'member@example.test', role: 'TOURIST' }] })
+    return route.fulfill({ json: [
+      { id: 'member-2', name: 'Test Provider', email: 'provider@example.test', role: 'PROVIDER' },
+      { id: 'member-1', name: 'Test Member', email: 'member@example.test', role: 'TOURIST' },
+    ] })
   })
   await page.route('**/api/ag/agreements/current**', route => route.fulfill({
     json: { role: new URL(route.request().url()).searchParams.get('role'), version, terms: { Privacy: 'Existing terms' } },
@@ -1114,7 +1276,9 @@ test('administrator can manage account status and publish an agreement', async (
     return route.fulfill({ json: {} })
   })
   await page.goto('/workspace/accounts')
-  await page.getByRole('button', { name: 'Deactivate', exact: true }).click()
+  await expect(page.getByRole('heading', { name: 'Tourists' })).toBeVisible()
+  await expect(page.getByRole('heading', { name: 'Tourism service providers' })).toBeVisible()
+  await page.getByRole('listitem').filter({ hasText: 'Test Member' }).getByRole('button', { name: 'Deactivate', exact: true }).click()
   await page.getByRole('button', { name: 'Confirm', exact: true }).click()
   await expect(page.getByText('Test Member: deactivation recorded.')).toBeVisible()
   await page.getByRole('button', { name: 'Agreements', exact: true }).click()
@@ -1124,6 +1288,65 @@ test('administrator can manage account status and publish an agreement', async (
   await page.getByRole('button', { name: 'Publish agreement', exact: true }).click()
   await expect(page.getByText('Agreement published.')).toBeVisible()
   expect(requests).toEqual([{ active: false }, { role: 'TOURIST', version: 'v2', terms: { Privacy: 'Revised terms' } }])
+})
+
+for (const role of ['PROVIDER', 'COORDINATOR'] as const) {
+  test(`pending ${role.toLowerCase()} can check approval but cannot open restricted workspace`, async ({ page }) => {
+    await prepare(page, role)
+    let approved = false
+    const restricted: string[] = []
+    await page.route('**/api/ag/**', async (route, request) => {
+      const path = new URL(request.url()).pathname.slice('/api/ag'.length)
+      if (path === '/auth/me') return route.fulfill({ json: { ...account, role, approval: approved ? 'APPROVED' : 'PENDING', branch: role === 'PROVIDER' ? provider : null } })
+      if (path === '/applications/me') return route.fulfill({ json: { status: approved ? 'APPROVED' : 'PENDING' } })
+      if (!approved && ['/bookings', '/cases', '/provider/requests', '/coordinator/profile'].includes(path)) {
+        restricted.push(path)
+        return route.fulfill({ status: 403, json: { message: 'Approval required' } })
+      }
+      return route.fallback()
+    })
+    await page.goto('/workspace/messages')
+    await expect(page.getByRole('heading', { name: role === 'PROVIDER' ? 'Branch not approved for workspace actions' : 'Coordinator approval required' })).toBeVisible()
+    await expect(page.getByRole('button', { name: 'Check approval status' })).toBeVisible()
+    expect(restricted).toEqual([])
+    approved = true
+    await page.getByRole('button', { name: 'Check approval status' }).click()
+    await expect(page.getByRole('heading', { name: role === 'PROVIDER' ? 'Branch not approved for workspace actions' : 'Coordinator approval required' })).toHaveCount(0)
+  })
+}
+
+test('a pending application blocks staff actions even if the account approval is stale', async ({ page }) => {
+  await prepare(page, 'COORDINATOR')
+  const restricted: string[] = []
+  await page.route('**/api/ag/**', (route, request) => {
+    const path = new URL(request.url()).pathname.slice('/api/ag'.length)
+    if (path === '/applications/me') return route.fulfill({ json: { status: 'PENDING' } })
+    if (['/cases', '/coordinator/profile'].includes(path)) restricted.push(path)
+    return route.fallback()
+  })
+  await page.goto('/workspace/assigned-cases')
+  await expect(page.getByRole('heading', { name: 'Coordinator approval required' })).toBeVisible()
+  expect(restricted).toEqual([])
+})
+
+test('admin can approve a pending provider that is not yet in the public directory', async ({ page }) => {
+  await prepare(page, 'ADMIN')
+  let decision: unknown
+  await page.route('**/api/ag/admin/applications**', route => {
+    if (route.request().method() === 'PATCH') {
+      decision = route.request().postDataJSON()
+      return route.fulfill({ json: {} })
+    }
+    return route.fulfill({ json: [{
+      id: 'provider-applicant', name: 'New provider', email: 'new@example.test', role: 'PROVIDER',
+      approval: 'PENDING', branch: { id: 'not-public-yet', name: 'New branch', barangay: 'Libertad' },
+      linkedProfessionalApplicationUserId: { status: 'PENDING' },
+    }] })
+  })
+  await page.goto('/workspace/applications')
+  await page.getByRole('button', { name: 'Approve', exact: true }).click()
+  await page.getByRole('dialog', { name: 'Approve this application?' }).getByRole('button', { name: 'Approve application' }).click()
+  await expect.poll(() => decision).toEqual({ decision: 'APPROVED', reason: 'Approved after administrative review.' })
 })
 
 test('tourist can edit and withdraw an unassigned case', async ({ page }) => {
@@ -1227,6 +1450,7 @@ test('tourist can correct or withdraw an open dispute', async ({ page }) => {
     return route.fulfill({ json: [] })
   })
   await page.goto('/workspace/coordination-cases')
+  await expect(page.getByRole('button', { name: 'Acknowledge completion' })).toBeDisabled()
   await page.getByRole('button', { name: 'Correct dispute' }).click()
   await page.getByLabel('Updated dispute reason').fill('Corrected reason')
   await page.getByRole('dialog').getByRole('button', { name: 'Record decision' }).click()
@@ -1235,5 +1459,7 @@ test('tourist can correct or withdraw an open dispute', async ({ page }) => {
   await page.getByRole('dialog').getByRole('button', { name: 'Withdraw dispute', exact: true }).click()
   await expect(page.getByText('Dispute withdrawn.')).toBeVisible()
   await expect(page.getByRole('button', { name: 'Withdraw dispute', exact: true })).toHaveCount(0)
+  await expect(page.getByRole('button', { name: 'Acknowledge completion' })).toBeEnabled()
+  await expect(page.getByRole('button', { name: 'File a dispute' })).toBeEnabled()
   expect(writes).toEqual([{ method: 'PATCH', body: { reason: 'Corrected reason' } }, { method: 'DELETE', body: null }])
 })

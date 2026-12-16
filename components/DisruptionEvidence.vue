@@ -3,7 +3,7 @@ import { FileText, X } from '@lucide/vue'
 import { imageLimit, imageTypes } from '~/utils/forms'
 
 type Evidence = { id: string; fileName: string; mimeType: string }
-const props = defineProps<{ reportId?: string; references?: string[]; editable?: boolean; busy?: boolean }>()
+const props = defineProps<{ reportId?: string; references?: string[]; editable?: boolean; retainFiles?: boolean; busy?: boolean }>()
 const drafts = defineModel<File[]>('files', { default: () => [] })
 const session = useSessionStore()
 const files = shallowRef<Evidence[]>([])
@@ -147,7 +147,7 @@ onBeforeUnmount(() => {
         <div class="evidence-info">
           <FileText :size="17" aria-hidden="true" />
           <button type="button" class="evidence-download" :disabled="!!opening" :aria-label="`Download ${file.fileName}`" @click="download(file)">{{ file.fileName }}</button>
-          <button v-if="editable" type="button" class="evidence-remove" :aria-label="`Remove ${file.fileName}`" :disabled="busy || !!removing" @click="remove(file)"><X :size="17" aria-hidden="true" /></button>
+          <button v-if="editable && !retainFiles" type="button" class="evidence-remove" :aria-label="`Remove ${file.fileName}`" :disabled="busy || !!removing" @click="remove(file)"><X :size="17" aria-hidden="true" /></button>
         </div>
       </li>
       <li v-for="(file, index) in drafts" :key="`${file.name}-${index}`">

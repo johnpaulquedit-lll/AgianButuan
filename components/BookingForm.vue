@@ -11,6 +11,7 @@ type Booking = {
   reference?: string | null
   proof?: string | null
   startsAt: string
+  channel?: string
 }
 type Provider = { id: string; name: string; services: { id: string; name: string; archived?: boolean }[] }
 const props = defineProps<{ booking?: Booking; providerId?: string }>()
@@ -28,7 +29,7 @@ const form = reactive({
   holder: props.booking?.holder ?? '',
   reference: props.booking?.reference ?? '',
   proof: props.booking?.proof && props.booking.proof !== props.booking.reference ? props.booking.proof : '',
-  channel: '',
+  channel: props.booking?.channel ?? '',
   date: localTime.slice(0, 10),
   time: localTime.slice(11),
 })
@@ -88,6 +89,7 @@ async function submit() {
         providerId: form.providerId, holder: form.holder.trim(),
         serviceName, startsAt,
         ...(props.booking ? {
+          ...(form.channel.trim() !== (props.booking.channel ?? '') ? { channel: form.channel.trim() } : {}),
           serviceId: listedService.value?.id ?? null,
           reference: form.reference.trim() || null,
           proof: form.proof.trim() || null,
@@ -131,7 +133,7 @@ async function submit() {
       </label>
       <label v-if="!listedService" class="workspace-field sm:col-span-2">Service name<input v-model="form.serviceName" maxlength="200" required></label>
       <label class="workspace-field sm:col-span-2">Reservation holder<input v-model="form.holder" maxlength="200" required></label>
-      <label v-if="!booking" class="workspace-field sm:col-span-2">Booking channel<input v-model="form.channel" maxlength="200" required></label>
+      <label class="workspace-field sm:col-span-2">Booking channel<input v-model="form.channel" maxlength="200" :required="!booking || !!booking.channel"></label>
       <label class="workspace-field self-start">Date<input v-model="form.date" type="date" required></label>
       <label class="workspace-field self-start">Time<input v-model="form.time" type="time" required><span class="text-xs text-slate-500">Philippine Time (PHT)</span></label>
     </fieldset>

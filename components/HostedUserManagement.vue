@@ -9,6 +9,19 @@ const pending = ref('')
 const error = ref('')
 const status = ref('')
 const confirmation = ref<{ member: Member; active: boolean }>()
+const groups = computed(() => {
+  const labels: Record<string, string> = {
+    TOURIST: 'Tourists', PROVIDER: 'Tourism service providers',
+    COORDINATOR: 'Booking coordinators', ADMIN: 'Administrators',
+  }
+  const roles = [...new Set(members.value.map(member => member.role))]
+  roles.sort((a, b) => {
+    const order = ['TOURIST', 'PROVIDER', 'COORDINATOR', 'ADMIN']
+    return (order.indexOf(a) < 0 ? order.length : order.indexOf(a)) -
+      (order.indexOf(b) < 0 ? order.length : order.indexOf(b)) || a.localeCompare(b)
+  })
+  return roles.map(role => ({ role, label: labels[role] ?? role, members: members.value.filter(member => member.role === role) }))
+})
 
 async function load() {
   loading.value = true
@@ -58,16 +71,20 @@ onMounted(load)
     <p v-if="status" role="status">{{ status }}</p>
     <p v-if="loading" role="status">Loading accounts…</p>
     <p v-else-if="!members.length && !error">No accounts on this page.</p>
-    <ul class="grid gap-3">
-      <li v-for="member in members" :key="member.id" class="rounded-lg border border-line p-3">
-        <strong>{{ member.name }}</strong>
-        <p>{{ member.email }} · {{ member.role }}</p>
-        <div v-if="member.role !== 'ADMIN'" class="mt-2 flex flex-wrap gap-3">
-          <button type="button" class="work-link" :disabled="loading || !!pending" @click="confirmation = { member, active: false }">Deactivate</button>
-          <button type="button" class="work-link" :disabled="loading || !!pending" @click="confirmation = { member, active: true }">Reactivate</button>
-        </div>
-      </li>
-    </ul>
+    <p v-if="members.length" class="text-sm">Accounts are grouped by role on this page.</p>
+    <section v-for="group in groups" :key="group.role" class="grid gap-2">
+      <h3 class="font-bold">{{ group.label }}</h3>
+      <ul class="grid gap-3">
+        <li v-for="member in group.members" :key="member.id" class="rounded-lg border border-line p-3">
+          <strong>{{ member.name }}</strong>
+          <p>{{ member.email }} · {{ member.role }}</p>
+          <div v-if="member.role !== 'ADMIN'" class="mt-2 flex flex-wrap gap-3">
+            <button type="button" class="work-link" :disabled="loading || !!pending" @click="confirmation = { member, active: false }">Deactivate</button>
+            <button type="button" class="work-link" :disabled="loading || !!pending" @click="confirmation = { member, active: true }">Reactivate</button>
+          </div>
+        </li>
+      </ul>
+    </section>
     <div class="flex gap-3">
       <button type="button" class="work-link" :disabled="loading || offset === 0" @click="page(-1)">Previous</button>
       <button type="button" class="work-link" :disabled="loading || members.length < limit" @click="page(1)">Next</button>

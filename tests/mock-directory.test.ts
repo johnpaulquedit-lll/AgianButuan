@@ -125,6 +125,7 @@ test('mock cases require explicit assignment and can retry when none is availabl
   const tourist = await login('tourist@agianbutuan.test')
   const first = await login('coordinator@agianbutuan.test')
   const second = await login('leah@example.test')
+  const admin = await login('admin@agianbutuan.test')
   const setAvailable = (headers: Record<string, string>, available: boolean) => request('coordinator/profile', {
     method: 'PATCH', headers, body: JSON.stringify({ available, payoutReady: true, providerAffiliations: [] }),
   })
@@ -148,8 +149,10 @@ test('mock cases require explicit assignment and can retry when none is availabl
     await setAvailable(first, true)
     const retry = await request(`cases/${saved.id}/assign`, { method: 'PATCH', headers: tourist, body: '{}' })
     expect(await retry.json()).toMatchObject({ status: 'ASSIGNED', coordinator: { name: 'Jules Reyes' } })
-    const review = await request(`cases/${saved.id}/review`, { method: 'PATCH', headers: first,
+    const reviewAs = (headers: Record<string, string>) => request(`cases/${saved.id}/review`, { method: 'PATCH', headers,
       body: JSON.stringify({ decision: 'ELIGIBLE', reason: 'Reviewed' }) })
+    expect((await reviewAs(first)).status).toBe(409)
+    const review = await reviewAs(admin)
     expect(await review.json()).toMatchObject({ status: 'AWAITING_PAYMENT', quoteCents: 5000 })
   } finally {
     await setAvailable(first, true)
@@ -157,7 +160,7 @@ test('mock cases require explicit assignment and can retry when none is availabl
   }
 })
 
-test('mock directory removes providers whose approval is no longer current', async () => {
+test('an approved mock provider cannot resubmit a completed application', async () => {
   const app = createApp()
   app.use(eventHandler(event => mockApi(event, getRequestURL(event).pathname.slice(1))))
   const handle = toWebHandler(app)
@@ -176,11 +179,11 @@ test('mock directory removes providers whose approval is no longer current', asy
   const update = await request('applications/me', {
     method: 'PATCH',
     headers: { 'content-type': 'application/json', authorization: 'Bearer ' + accessToken },
-    body: JSON.stringify({ background: 'Updated application' }),
+    body: JSON.stringify({ background: 'Updated application', attachmentRefs: [] }),
   })
-  expect(update.ok).toBe(true)
+  expect(update.status).toBe(409)
   const after = await (await request('providers')).json()
-  expect(after.some((provider: { name: string }) => provider.name === 'Sample Balangay Suites')).toBe(false)
+  expect(after.some((provider: { name: string }) => provider.name === 'Sample Balangay Suites')).toBe(true)
 })
 
 test('mock profile picture upload is available after reloading the account', async () => {

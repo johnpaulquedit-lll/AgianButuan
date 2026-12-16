@@ -2,7 +2,7 @@ export const portalSections = {
   TOURIST: ['overview', 'my-bookings', 'road-disruptions', 'coordination-cases', 'messages', 'register-reservation', 'create-coordination-case', 'profile'],
   COORDINATOR: ['overview', 'assigned-cases', 'availability', 'messages', 'profile'],
   PROVIDER: ['branch-overview', 'service-listings', 'booking-verification', 'requests', 'messages', 'profile'],
-  ADMIN: ['applications', 'accounts', 'cases', 'disputes', 'settlements', 'agreements', 'profile'],
+  ADMIN: ['overview', 'applications', 'accounts', 'cases', 'disputes', 'settlements', 'agreements', 'profile'],
 } as const
 
 const compatibility: Record<string, Record<string, string>> = {

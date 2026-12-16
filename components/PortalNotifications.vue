@@ -8,6 +8,8 @@ const button = ref<HTMLButtonElement>()
 const open = ref(false)
 const unread = ref(0)
 const notices = ref<Notice[]>([])
+const hasMore = ref(false)
+const pageSize = 100
 const loading = ref(false)
 const pending = ref('')
 const error = ref('')
@@ -26,14 +28,20 @@ async function loadUnread() {
   }
 }
 
-async function loadNotices() {
+async function loadNotices(append = false) {
   const token = session.token
   if (!token || loading.value || pending.value) return
   loading.value = true
   error.value = ''
   try {
-    const result = await session.request<Notice[]>('/notifications?limit=100')
-    if (token === session.token) notices.value = result
+    const offset = append ? notices.value.length : 0
+    const result = await session.request<Notice[]>(`/notifications?limit=${pageSize}${offset ? '&offset=' + offset : ''}`)
+    if (token === session.token) {
+      notices.value = append
+        ? [...new Map([...notices.value, ...result].map(notice => [notice.id, notice])).values()]
+        : result
+      hasMore.value = result.length === pageSize
+    }
   } catch (problem) {
     if (token === session.token) error.value = (problem as Error).message
   } finally {
@@ -91,7 +99,7 @@ onMounted(() => void loadUnread())
     <section v-if="open" id="portal-notification-inbox" class="portal-card portal-notification-inbox border" aria-label="Notifications">
       <h2>Notifications</h2>
       <p v-if="loading" role="status">Loading notifications…</p>
-      <p v-if="error" role="alert" class="text-red-800">{{ error }} <button type="button" class="work-link" @click="loadNotices">Retry</button></p>
+      <p v-if="error" role="alert" class="text-red-800">{{ error }} <button type="button" class="work-link" @click="loadNotices()">Reload notifications</button></p>
       <p v-if="!loading && !error && !notices.length">You have no notifications.</p>
       <ul v-if="notices.length">
         <li v-for="notice in notices" :key="notice.id" :class="{ 'portal-notice-unread': !notice.readAt }">
@@ -103,6 +111,7 @@ onMounted(() => void loadUnread())
           </div>
         </li>
       </ul>
+      <p v-if="hasMore"><button type="button" class="work-link" :disabled="loading || !!pending" @click="loadNotices(true)">Load older notifications</button></p>
     </section>
   </div>
 </template>

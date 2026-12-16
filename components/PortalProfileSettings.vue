@@ -11,8 +11,15 @@ const error = ref('')
 const status = ref('')
 const termsDialog = ref<HTMLDialogElement>()
 const agreement = shallowRef<MemberAgreement>()
+type Acceptance = { id: string; acceptedAt: string; linkAgreementId: MemberAgreement }
+const history = shallowRef<Acceptance[]>([])
 const termsError = ref('')
 const termsBusy = ref(false)
+const accepting = ref(false)
+const termsStatus = ref('')
+const acceptedCurrent = computed(() => !!agreement.value &&
+  (session.user?.agreementVersion === agreement.value.version ||
+    history.value.some(receipt => receipt.linkAgreementId.version === agreement.value?.version)))
 
 function toggleEditor(section: 'personal' | 'payment') {
   editing.value = editing.value === section ? null : section
@@ -20,15 +27,47 @@ function toggleEditor(section: 'personal' | 'payment') {
 
 async function openTerms() {
   termsDialog.value?.showModal()
-  if (termsBusy.value) return
+  await loadTerms()
+}
+
+async function loadTerms() {
+  if (termsBusy.value || accepting.value) return
+  const token = session.token
   termsError.value = ''
+  termsStatus.value = ''
   agreement.value = undefined
+  history.value = []
   termsBusy.value = true
   try {
-    agreement.value = await session.request<MemberAgreement>('/agreements/me/current')
-  } catch (problem) {
-    termsError.value = (problem as Error).message || 'The agreement could not be loaded.'
+    const [current, receipts] = await Promise.allSettled([
+      session.request<MemberAgreement>('/agreements/me/current'),
+      session.request<Acceptance[]>('/agreements/history'),
+    ])
+    if (token !== session.token) return
+    if (current.status === 'fulfilled') agreement.value = current.value
+    if (receipts.status === 'fulfilled' && Array.isArray(receipts.value)) history.value = receipts.value
+    if (!agreement.value || receipts.status === 'rejected') termsError.value = 'Some agreement records could not be loaded.'
   } finally { termsBusy.value = false }
+}
+
+async function acceptTerms() {
+  const current = agreement.value
+  const token = session.token
+  if (!current || !token || acceptedCurrent.value || accepting.value) return
+  accepting.value = true
+  termsError.value = termsStatus.value = ''
+  try {
+    const receipt = await session.request<Omit<Acceptance, 'linkAgreementId'>>('/agreements/accept', {
+      method: 'POST', body: { version: current.version },
+    })
+    if (token !== session.token) return
+    history.value = [{ ...receipt, linkAgreementId: current }, ...history.value]
+    termsStatus.value = 'Agreement accepted.'
+    await session.refresh().catch(() => undefined)
+    if (token === session.token) emit('saved')
+  } catch (problem) {
+    termsError.value = (problem as Error).message || 'The agreement could not be accepted.'
+  } finally { accepting.value = false }
 }
 
 watch(() => session.user, user => {
@@ -92,14 +131,29 @@ async function save() {
             <button type="button" class="portal-dialog-close" aria-label="Close agreement" @click="termsDialog?.close()"><X :size="20" aria-hidden="true" /></button>
           </div>
           <p v-if="termsBusy" role="status">Loading agreement…</p>
-          <p v-else-if="termsError" role="alert">{{ termsError }}</p>
-          <div v-else-if="agreement" class="grid gap-4 text-sm">
+          <p v-if="termsError" role="alert">{{ termsError }} <button type="button" class="portal-settings-toggle" @click="loadTerms">Reload terms</button></p>
+          <div v-if="agreement" class="grid gap-4 text-sm">
             <p class="text-ink">Version {{ agreement.version }}</p>
             <div v-for="(term, heading) in agreement.terms" :key="heading">
               <h3 class="font-bold">{{ heading }}</h3>
               <p class="whitespace-pre-line text-ink">{{ term }}</p>
             </div>
+            <p v-if="termsStatus" role="status">{{ termsStatus }}</p>
+            <p v-else-if="acceptedCurrent">You have accepted this version.</p>
+            <div v-else><button type="button" class="portal-settings-save" :disabled="accepting" @click="acceptTerms">Accept this agreement</button></div>
           </div>
+          <section v-if="!termsBusy" class="mt-4 grid gap-2 text-sm" aria-labelledby="agreement-history-title">
+            <h3 id="agreement-history-title" class="font-bold">Acceptance history</h3>
+            <p v-if="!history.length">No acceptance records to display.</p>
+            <details v-for="receipt in history" :key="receipt.id">
+              <summary>{{ receipt.linkAgreementId.version }} · {{ new Date(receipt.acceptedAt).toLocaleDateString('en-PH', { timeZone: 'Asia/Manila' }) }}</summary>
+              <dl class="my-2 grid gap-2">
+                <div v-for="(term, heading) in receipt.linkAgreementId.terms" :key="heading">
+                  <dt class="font-bold">{{ heading }}</dt><dd class="whitespace-pre-line">{{ term }}</dd>
+                </div>
+              </dl>
+            </details>
+          </section>
         </dialog>
       </div>
     </div>
