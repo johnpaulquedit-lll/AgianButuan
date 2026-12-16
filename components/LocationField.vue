@@ -12,11 +12,13 @@ const props = withDefaults(defineProps<{
   separateBarangay?: boolean
   placeholder?: string
   initialMode?: 'address' | 'select'
+  butuanOnly?: boolean
+  disabled?: boolean
 }>(), { maxLength: 200, placeholder: 'Street address or nearby landmark', initialMode: 'address' })
 const model = defineModel<string>({ default: '' })
 const barangayValue = defineModel<string>('barangay', { default: '' })
 const config = useRuntimeConfig()
-const mode = ref(model.value || barangayValue.value ? 'address' : props.initialMode)
+const mode = ref(props.butuanOnly ? 'select' : model.value || barangayValue.value ? 'address' : props.initialMode)
 const regions = shallowRef<Region[]>([])
 const municipalities = shallowRef<Municipality[]>([])
 const regionCode = ref('')
@@ -28,16 +30,19 @@ const cityInput = ref<HTMLSelectElement>()
 const busy = ref(false)
 const locating = ref(false)
 const error = ref('')
+const retryLocation = ref(0)
 let locationRequest = 0
 let previousAddress = ''
 let previousBarangay = ''
+let initialButuanAddress = props.butuanOnly ? model.value : ''
+let initialButuanBarangay = props.butuanOnly ? barangayValue.value : ''
 
 const municipality = computed(() => municipalities.value.find(entry => entry.code === municipalityCode.value))
 const selection = computed(() => {
-  const region = regions.value.find(entry => entry.code === regionCode.value)
+  const region = props.butuanOnly ? { name: 'Region XIII (Caraga)' } : regions.value.find(entry => entry.code === regionCode.value)
   const city = municipality.value
   if (!region || !city || !barangay.value) return ''
-  return [street.value.trim(), barangay.value, city.name, city.province, region.name].filter(Boolean).join(', ')
+  return [street.value.trim(), barangay.value, city.name, props.butuanOnly ? 'Agusan del Norte' : city.province, region.name].filter(Boolean).join(', ')
 })
 const tooLong = computed(() => selection.value.length > props.maxLength)
 
@@ -73,7 +78,7 @@ function showPicker() {
   void loadRegions()
 }
 
-watch(regionCode, async (code, _, onCleanup) => {
+watch([regionCode, retryLocation], async ([code], _, onCleanup) => {
   municipalityCode.value = ''
   barangay.value = ''
   municipalities.value = []
@@ -88,8 +93,25 @@ watch(regionCode, async (code, _, onCleanup) => {
   try {
     const cities = await $fetch<Municipality[]>(`${config.app.baseURL}locations/${code}.json`, { signal: controller.signal })
     municipalities.value = cities.sort((a, b) => a.name.localeCompare(b.name) || a.province.localeCompare(b.province))
+    if (props.butuanOnly) {
+      const butuan = cities.find(city => city.code === '1630400000')
+      if (!butuan) throw new Error('Butuan location is missing.')
+      municipalityCode.value = '1630400000'
+      await nextTick()
+      if (controller.signal.aborted) return
+      const suffix = `${initialButuanBarangay}, City of Butuan, Agusan del Norte, Region XIII (Caraga)`
+      if (initialButuanBarangay && butuan.barangays.includes(initialButuanBarangay) &&
+          (initialButuanAddress === suffix || initialButuanAddress.endsWith(`, ${suffix}`))) {
+        street.value = initialButuanAddress === suffix ? '' : initialButuanAddress.slice(0, -suffix.length - 2)
+        barangay.value = initialButuanBarangay
+      }
+      initialButuanAddress = ''
+      initialButuanBarangay = ''
+    }
   } catch {
-    if (!controller.signal.aborted) error.value = 'Cities and municipalities could not load. Choose the region again or enter the address directly.'
+    if (!controller.signal.aborted) error.value = props.butuanOnly
+      ? 'Butuan barangays could not load. Please try again.'
+      : 'Cities and municipalities could not load. Choose the region again or enter the address directly.'
   } finally {
     if (!controller.signal.aborted) busy.value = false
   }
@@ -125,26 +147,27 @@ function locate() {
 }
 
 onMounted(() => {
-  if (mode.value === 'select') void loadRegions()
+  if (props.butuanOnly) regionCode.value = '1600000000'
+  else if (mode.value === 'select') void loadRegions()
 })
 onBeforeUnmount(() => { locationRequest++ })
 </script>
 
 <template>
-  <fieldset class="location-field">
+  <fieldset class="location-field" :disabled="disabled">
     <legend>{{ label }}</legend>
-    <div class="location-actions">
+    <div v-if="!butuanOnly" class="location-actions">
       <button type="button" :disabled="locating" @click="locate"><LocateFixed :size="16" aria-hidden="true" /> {{ locating ? 'Finding location…' : 'Use my location' }}</button>
       <button v-if="mode === 'address'" type="button" @click="showPicker">Select an address</button>
       <button v-else type="button" @click="showAddress">Enter address directly</button>
     </div>
     <template v-if="mode === 'select'">
       <div class="location-grid">
-        <label>Region<select v-model="regionCode" :required="required || !!street">
+        <label v-if="!butuanOnly">Region<select v-model="regionCode" :required="required || !!street">
           <option value="">Choose a region</option>
           <option v-for="region in regions" :key="region.code" :value="region.code">{{ region.name }}</option>
         </select></label>
-        <label>City or municipality<select ref="cityInput" v-model="municipalityCode" :required="required || !!regionCode" :disabled="!regionCode">
+        <label v-if="!butuanOnly">City or municipality<select ref="cityInput" v-model="municipalityCode" :required="required || !!regionCode" :disabled="!regionCode">
           <option value="">Choose a city or municipality</option>
           <option v-for="city in municipalities" :key="city.code" :value="city.code">{{ city.name }}{{ city.province ? ` (${city.province})` : '' }}</option>
         </select></label>
@@ -164,6 +187,7 @@ onBeforeUnmount(() => { locationRequest++ })
       <label v-if="separateBarangay">Barangay<input v-model="barangayValue" :maxlength="maxLength" :required="required" autocomplete="address-level3"></label>
     </div>
     <p v-if="error" class="location-error" role="alert">{{ error }}</p>
+    <button v-if="butuanOnly && error" type="button" class="location-retry" @click="retryLocation++">Retry loading barangays</button>
   </fieldset>
 </template>
 
@@ -182,5 +206,6 @@ onBeforeUnmount(() => { locationRequest++ })
 .location-selection, .location-error { font-size: .84rem; overflow-wrap: anywhere; }
 .location-selection { color: #4c6572; }
 .location-error { color: #952328; }
+.location-retry { justify-self: start; color: #16445b; font-size: .84rem; font-weight: 700; text-decoration: underline; }
 @media (min-width: 600px) { .location-grid { grid-template-columns: repeat(2, minmax(0, 1fr)); } }
 </style>

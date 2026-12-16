@@ -10,7 +10,7 @@ export default defineNuxtConfig({
     head: {
       title: 'AgianButuan',
       meta: [{ name: 'description', content: 'Tourism disruption and booking coordination for Butuan City.' }],
-      link: [{ rel: 'icon', type: 'image/png', href: '/favicon.png' }],
+      link: [{ rel: 'icon', type: 'image/png', href: '/agianbutuan-logo.png' }],
     },
   },
 })

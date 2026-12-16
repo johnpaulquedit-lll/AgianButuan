@@ -141,7 +141,7 @@ for (const [role, route, portal, heading, links] of [
   ['TOURIST', 'overview', 'Tourist', 'Welcome, Mia.', ['Overview', 'My bookings', 'Road disruptions', 'Coordination cases', 'Messages']],
   ['COORDINATOR', 'overview', 'Booking Coordinator', 'Coordinator overview', ['Overview', 'Assigned cases', 'Availability', 'Messages']],
   ['PROVIDER', 'branch-overview', 'Provider Representative', provider.name, ['Branch Overview', 'Service listings', 'Booking verification', 'Requests', 'Messages']],
-  ['ADMIN', 'applications', 'Administrator', 'Applications', ['Applications', 'Cases', 'Disputes', 'Settlements', 'Agreements']],
+  ['ADMIN', 'applications', 'Administrator', 'Applications', ['Applications', 'Accounts', 'Cases', 'Disputes', 'Settlements', 'Agreements']],
 ] as const) {
   test(role + ' dashboard, picture editor, and sign-out', async ({ page }) => {
     await prepare(page, role)
@@ -961,6 +961,27 @@ test('registration combines name fields and hands off to the shared verification
   await expect(page.getByRole('link', { name: 'Resume email verification' })).toHaveCount(0)
 })
 
+test('provider registration can retry loading Butuan barangays', async ({ page }) => {
+  let attempts = 0
+  await page.route('**/locations/1600000000.json', async route => {
+    attempts++
+    if (attempts === 1) return route.fulfill({ status: 404 })
+    return route.continue()
+  })
+  await page.route('**/api/ag/agreements/current**', route => {
+    const role = new URL(route.request().url()).searchParams.get('role')
+    return route.fulfill({ json: { role, version: 'v1', terms: {} } })
+  })
+  await page.goto('/register')
+  await page.getByRole('radio', { name: 'Tourism service provider' }).check()
+  await expect(page.getByRole('alert')).toContainText('Butuan barangays could not load')
+  await expect(page.getByRole('combobox', { name: 'Barangay', exact: true })).toBeDisabled()
+  await page.getByRole('button', { name: 'Retry loading barangays' }).click()
+  await expect(page.getByRole('combobox', { name: 'Barangay', exact: true })).toBeEnabled()
+  await page.getByRole('combobox', { name: 'Barangay', exact: true }).selectOption('Ampayon')
+  await expect(page.getByText('Ampayon, City of Butuan, Agusan del Norte, Region XIII (Caraga)')).toBeVisible()
+})
+
 test('professional registration submits only the images kept by the applicant', async ({ page }) => {
   let submission: Record<string, unknown> | undefined
   await page.route('**/api/ag/**', route => {
@@ -983,16 +1004,18 @@ test('professional registration submits only the images kept by the applicant', 
   await page.getByRole('radio', { name: 'Tourism service provider' }).check()
   await page.getByLabel('Branch name').fill('Sample Branch')
   const location = page.getByRole('group', { name: 'Branch location', exact: true })
-  await expect(location.getByRole('button', { name: 'Enter address directly' })).toBeVisible()
-  await expect(location.getByRole('textbox', { name: 'Address', exact: true })).toHaveCount(0)
-  const region = location.getByRole('combobox', { name: 'Region', exact: true })
-  const city = location.getByRole('combobox', { name: 'City or municipality' })
+  await expect(location.getByRole('button', { name: 'Enter address directly' })).toHaveCount(0)
+  await expect(location.getByRole('combobox', { name: 'Region', exact: true })).toHaveCount(0)
+  await expect(location.getByRole('combobox', { name: 'City or municipality' })).toHaveCount(0)
   const barangay = location.getByRole('combobox', { name: 'Barangay', exact: true })
-  await expect(city).toBeDisabled()
-  await expect(barangay).toBeDisabled()
-  await region.selectOption('1600000000')
-  await city.selectOption({ label: 'City of Butuan' })
+  await expect(barangay).toBeEnabled()
   await barangay.selectOption('Doongan')
+  await location.getByLabel('Street or landmark (optional)').fill('Main Street')
+  await page.getByRole('radio', { name: 'Tourist', exact: true }).check()
+  await expect(page.getByLabel('First Name', { exact: true })).toBeVisible()
+  await page.getByRole('radio', { name: 'Tourism service provider' }).check()
+  await expect(barangay).toHaveValue('Doongan')
+  await expect(location.getByLabel('Street or landmark (optional)')).toHaveValue('Main Street')
   await page.getByLabel('Contact', { exact: true }).fill('branch@example.test')
   await page.getByLabel('Support hours', { exact: true }).fill('Monday to Saturday, 8 AM to 5 PM')
   await page.getByLabel('Booking policy', { exact: true }).fill('Rescheduling depends on availability.')
@@ -1020,20 +1043,19 @@ test('professional registration submits only the images kept by the applicant', 
   await expect(page.getByRole('list', { name: 'Selected supporting images' })).toHaveText('keep.png')
   await page.getByRole('button', { name: 'Continue', exact: true }).click()
   await page.getByRole('button', { name: 'Back to branch details', exact: true }).click()
-  await expect(region).toHaveValue('1600000000')
   await expect(barangay).toHaveValue('Doongan')
   await page.getByRole('button', { name: 'Continue', exact: true }).click()
-  await page.getByLabel('Last Name', { exact: true }).fill('Santos')
-  await page.getByLabel('First Name', { exact: true }).fill('Mia')
+  await expect(page.getByLabel('Last Name', { exact: true })).toHaveCount(0)
+  await expect(page.getByLabel('First Name', { exact: true })).toHaveCount(0)
   await page.getByLabel('Email address', { exact: true }).fill(account.email)
   await page.getByLabel('Password', { exact: true }).fill('classroom-test-password')
   await page.getByRole('checkbox', { name: 'I accept the terms and agreement' }).check()
   await page.getByRole('button', { name: 'Create account', exact: true }).click()
   await expect(page.getByLabel('Verification code')).toBeVisible()
   expect(submission).toMatchObject({
-    name: account.name, role: 'PROVIDER', applicationNote: 'Local hosting experience',
+    name: 'Sample Branch', role: 'PROVIDER', applicationNote: 'Local hosting experience',
     branch: {
-      barangay: 'Doongan', address: 'Doongan, City of Butuan, Region XIII (Caraga)', category: 'ACCOMMODATION',
+      barangay: 'Doongan', address: 'Main Street, Doongan, City of Butuan, Agusan del Norte, Region XIII (Caraga)', category: 'ACCOMMODATION',
       supportHours: 'Monday to Saturday, 8 AM to 5 PM', policy: 'Rescheduling depends on availability.',
     },
   })
@@ -1045,4 +1067,173 @@ test('professional registration submits only the images kept by the applicant', 
   await page.addInitScript(() => sessionStorage.setItem('agianbutuan-token', 'test-admin'))
   await page.goto('/workspace/applications')
   await expect(page.getByRole('img', { name: 'Application image 1' })).toHaveAttribute('src', images[0]!)
+})
+
+test('provider can update hosted branch contact details', async ({ page }) => {
+  await prepare(page, 'PROVIDER')
+  let saved: unknown
+  let attempts = 0
+  await page.route('**/api/ag/provider/branch', route => {
+    if (route.request().method() === 'PATCH') {
+      if (++attempts === 1) return route.fulfill({ status: 400, json: { message: 'Save failed' } })
+      saved = route.request().postDataJSON()
+      return route.fulfill({ json: saved })
+    }
+    return route.fulfill({ json: { contact: 'Old contact', supportHours: 'Morning', bookingUrl: null } })
+  })
+  await page.goto('/workspace/branch-overview')
+  const section = page.getByRole('region', { name: 'Branch details' })
+  await section.getByLabel('Contact', { exact: true }).fill('New contact')
+  await section.getByLabel('Support hours').fill('Every day')
+  await section.getByLabel('Booking URL (optional)').fill('https://example.test/booking')
+  await section.getByRole('button', { name: 'Save branch details' }).click()
+  await expect(section.getByRole('alert')).toContainText('Save failed')
+  await expect(section.getByLabel('Contact', { exact: true })).toHaveValue('New contact')
+  await section.getByRole('button', { name: 'Save branch details' }).click()
+  await expect(section.getByRole('status')).toHaveText('Branch details saved.')
+  expect(saved).toEqual({ contact: 'New contact', supportHours: 'Every day', bookingUrl: 'https://example.test/booking' })
+})
+
+test('administrator can manage account status and publish an agreement', async ({ page }) => {
+  await prepare(page, 'ADMIN')
+  const requests: unknown[] = []
+  let version = 'v1'
+  await page.route('**/api/ag/admin/users**', route => {
+    if (route.request().method() === 'PATCH') {
+      requests.push(route.request().postDataJSON())
+      return route.fulfill({ json: {} })
+    }
+    return route.fulfill({ json: [{ id: 'member-1', name: 'Test Member', email: 'member@example.test', role: 'TOURIST' }] })
+  })
+  await page.route('**/api/ag/agreements/current**', route => route.fulfill({
+    json: { role: new URL(route.request().url()).searchParams.get('role'), version, terms: { Privacy: 'Existing terms' } },
+  }))
+  await page.route('**/api/ag/admin/agreements', route => {
+    requests.push(route.request().postDataJSON())
+    version = 'v2'
+    return route.fulfill({ json: {} })
+  })
+  await page.goto('/workspace/accounts')
+  await page.getByRole('button', { name: 'Deactivate', exact: true }).click()
+  await page.getByRole('button', { name: 'Confirm', exact: true }).click()
+  await expect(page.getByText('Test Member: deactivation recorded.')).toBeVisible()
+  await page.getByRole('button', { name: 'Agreements', exact: true }).click()
+  await page.getByRole('button', { name: 'Publish a new version' }).click()
+  await page.getByLabel('New version').fill('v2')
+  await page.getByLabel('Privacy', { exact: true }).fill('Revised terms')
+  await page.getByRole('button', { name: 'Publish agreement', exact: true }).click()
+  await expect(page.getByText('Agreement published.')).toBeVisible()
+  expect(requests).toEqual([{ active: false }, { role: 'TOURIST', version: 'v2', terms: { Privacy: 'Revised terms' } }])
+})
+
+test('tourist can edit and withdraw an unassigned case', async ({ page }) => {
+  await prepare(page, 'TOURIST')
+  const secondReport = { id: 'report-2', type: 'FLOODING', occurredAt: '2026-12-16T03:00:00Z', location: 'Road', impact: 'Delay' }
+  const firstReport = { ...secondReport, id: reportId }
+  let currentReport = firstReport
+  const secondBooking = { ...booking, id: 'booking-2', serviceName: 'Another reservation' }
+  let caseItems = [{ id: 'item-1', bookingId: booking.id, booking, status: 'PENDING', action: 'LATE_ARRIVAL', instructions: 'Original' }]
+  let withdrawn = false
+  const writes: { method: string; path: string; body: unknown }[] = []
+  await page.route('**/api/ag/**', route => {
+    const request = route.request()
+    const path = new URL(request.url()).pathname.slice('/api/ag'.length)
+    if (path === '/auth/me') return route.fulfill({ json: account })
+    if (path === '/providers') return route.fulfill({ json: [provider] })
+    if (path === '/bookings') return route.fulfill({ json: [booking, secondBooking] })
+    if (path === '/disruptions') return route.fulfill({ json: [firstReport, secondReport] })
+    if (path === '/cases') return route.fulfill({ json: [{ id: caseId, status: withdrawn ? 'CANCELLED' : 'SUBMITTED', report: currentReport, items: caseItems }] })
+    if (path === `/cases/${caseId}/history`) return route.fulfill({ json: {} })
+    if (path === `/cases/${caseId}` && request.method() === 'GET') return route.fulfill({ json: { id: caseId, status: withdrawn ? 'CANCELLED' : 'SUBMITTED', report: currentReport, items: caseItems } })
+    if (path.startsWith(`/cases/${caseId}`) && request.method() !== 'GET') {
+      const body = request.postDataJSON()
+      writes.push({ method: request.method(), path, body })
+      if (path === `/cases/${caseId}`) currentReport = secondReport
+      if (path.endsWith('/items/item-1') && request.method() === 'PATCH') caseItems[0] = { ...caseItems[0]!, ...body }
+      if (path.endsWith('/items') && request.method() === 'POST') caseItems.push({ id: 'item-2', ...body, booking: secondBooking, status: 'PENDING' })
+      if (path.endsWith('/items/item-2') && request.method() === 'DELETE') caseItems = caseItems.filter(item => item.id !== 'item-2')
+      if (path.endsWith('/withdraw')) withdrawn = true
+      return route.fulfill({ json: {} })
+    }
+    return route.fulfill({ json: [] })
+  })
+  await page.goto('/workspace/coordination-cases')
+  const editor = page.getByRole('region', { name: 'Edit unassigned case' })
+  await editor.getByLabel('Disruption report').selectOption('report-2')
+  await editor.getByRole('button', { name: 'Change report' }).click()
+  await expect(editor.getByRole('status')).toHaveText('Case updated.')
+  await editor.getByLabel('Instructions', { exact: true }).fill('Updated request')
+  await editor.getByRole('button', { name: 'Save reservation changes' }).click()
+  await expect(editor.getByRole('button', { name: 'Save reservation changes' })).toBeEnabled()
+  await editor.getByLabel('Add verified reservation').selectOption('booking-2')
+  await editor.getByLabel('Requested action').last().selectOption('RESCHEDULE')
+  await editor.getByRole('button', { name: 'Add reservation' }).click()
+  await expect(editor.getByRole('button', { name: 'Remove reservation' })).toHaveCount(2)
+  await editor.getByRole('button', { name: 'Remove reservation' }).last().click()
+  await editor.getByRole('button', { name: 'Confirm removal' }).click()
+  await expect(editor.getByRole('button', { name: 'Remove reservation' })).toHaveCount(1)
+  await page.getByRole('button', { name: 'Withdraw case', exact: true }).click()
+  await page.getByRole('dialog').getByRole('button', { name: 'Withdraw case', exact: true }).click()
+  await expect(page.getByText('Case withdrawn.')).toBeVisible()
+  await expect(page.getByText('Withdrawn', { exact: true }).first()).toBeVisible()
+  await expect(editor).toHaveCount(0)
+  expect(writes.map(write => [write.method, write.path])).toEqual([
+    ['PATCH', `/cases/${caseId}`], ['PATCH', `/cases/${caseId}/items/item-1`],
+    ['POST', `/cases/${caseId}/items`], ['DELETE', `/cases/${caseId}/items/item-2`], ['POST', `/cases/${caseId}/withdraw`],
+  ])
+  expect(writes[0]?.body).toEqual({ reportId: 'report-2' })
+  expect(writes[1]?.body).toEqual({ action: 'LATE_ARRIVAL', instructions: 'Updated request' })
+  expect(writes[2]?.body).toEqual({ bookingId: 'booking-2', action: 'RESCHEDULE', instructions: '' })
+})
+
+test('provider can withdraw a pending application', async ({ page }) => {
+  await prepare(page, 'PROVIDER')
+  let applicationStatus = 'PENDING'
+  await page.route('**/api/ag/auth/me', route => route.fulfill({ json: { ...account, role: 'PROVIDER', approval: 'PENDING', branch: provider } }))
+  await page.route('**/api/ag/applications/me', route => {
+    if (route.request().method() === 'DELETE') applicationStatus = 'WITHDRAWN'
+    return route.fulfill({ json: { status: applicationStatus } })
+  })
+  await page.goto('/workspace/branch-overview')
+  await page.getByRole('button', { name: 'Withdraw application', exact: true }).click()
+  await page.getByRole('dialog').getByRole('button', { name: 'Withdraw application', exact: true }).click()
+  await expect(page.getByText('Application withdrawn.', { exact: true })).toBeVisible()
+  await expect(page.getByRole('button', { name: 'Withdraw application', exact: true })).toHaveCount(0)
+})
+
+test('tourist can correct or withdraw an open dispute', async ({ page }) => {
+  await prepare(page, 'TOURIST')
+  let dispute = { id: 'dispute-1', reason: 'Original reason', status: 'OPEN', activeKey: caseId }
+  const writes: { method: string; body: unknown }[] = []
+  await page.route('**/api/ag/**', route => {
+    const request = route.request()
+    const path = new URL(request.url()).pathname.slice('/api/ag'.length)
+    if (path === '/auth/me') return route.fulfill({ json: account })
+    if (path === '/providers') return route.fulfill({ json: [provider] })
+    if (path === '/bookings') return route.fulfill({ json: [booking] })
+    if (path === '/disruptions') return route.fulfill({ json: [] })
+    if (path === '/cases' || path === `/cases/${caseId}`) {
+      const entry = { id: caseId, status: 'COMPLETED', report: { type: 'FLOODING', occurredAt: '2026-12-16T03:00:00Z' }, items: [] }
+      return route.fulfill({ json: path === '/cases' ? [entry] : entry })
+    }
+    if (path === `/cases/${caseId}/history`) return route.fulfill({ json: { linkedDisputeCaseId: [dispute] } })
+    if (path === '/disputes/dispute-1') {
+      const body = request.postDataJSON()
+      writes.push({ method: request.method(), body })
+      if (request.method() === 'PATCH') dispute = { ...dispute, reason: body.reason }
+      else dispute = { ...dispute, status: 'WITHDRAWN', activeKey: '' }
+      return route.fulfill({ json: dispute })
+    }
+    return route.fulfill({ json: [] })
+  })
+  await page.goto('/workspace/coordination-cases')
+  await page.getByRole('button', { name: 'Correct dispute' }).click()
+  await page.getByLabel('Updated dispute reason').fill('Corrected reason')
+  await page.getByRole('dialog').getByRole('button', { name: 'Record decision' }).click()
+  await expect(page.getByText('Corrected reason')).toBeVisible()
+  await page.getByRole('button', { name: 'Withdraw dispute', exact: true }).click()
+  await page.getByRole('dialog').getByRole('button', { name: 'Withdraw dispute', exact: true }).click()
+  await expect(page.getByText('Dispute withdrawn.')).toBeVisible()
+  await expect(page.getByRole('button', { name: 'Withdraw dispute', exact: true })).toHaveCount(0)
+  expect(writes).toEqual([{ method: 'PATCH', body: { reason: 'Corrected reason' } }, { method: 'DELETE', body: null }])
 })

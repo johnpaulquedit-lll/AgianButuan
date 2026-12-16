@@ -121,8 +121,8 @@ async function submit() {
   error.value = ''
   const firstName = form.firstName.trim()
   const lastName = form.lastName.trim()
-  const name = `${firstName} ${lastName}`
-  if (!firstName || !lastName || name.length > 200) {
+  const name = form.role === 'PROVIDER' ? branch.name.trim() : `${firstName} ${lastName}`
+  if ((form.role !== 'PROVIDER' && (!firstName || !lastName)) || !name || name.length > 200) {
     error.value = 'Enter a first and last name with no more than 200 characters in the full name.'
     return
   }
@@ -188,7 +188,7 @@ async function backToProfessionalDetails() {
             <label :for="'branch-' + key">{{ key === 'name' ? 'Branch name' : label(key) }}</label>
             <input :id="'branch-' + key" v-model="branch[key]" class="form-input" maxlength="200" required>
           </div>
-          <LocationField v-model="branch.address" v-model:barangay="branch.barangay" label="Branch location" placeholder="Address" class="branch-full" initial-mode="select" :max-length="200" separate-barangay required />
+          <LocationField v-model="branch.address" v-model:barangay="branch.barangay" label="Branch location" placeholder="Address" class="branch-full" initial-mode="select" :max-length="200" separate-barangay butuan-only required />
           <div class="field branch-full branch-category">
             <label for="category">Category</label>
             <select id="category" v-model="branch.category" class="form-input"><option v-for="category in categories" :key="category" :value="category">{{ label(category) }}</option></select>
@@ -234,7 +234,7 @@ async function backToProfessionalDetails() {
           <span class="registration-icon"><UserRound :size="18" aria-hidden="true" /></span>
           <div><h2 id="signup-heading" ref="signupHeading" tabindex="-1">Sign up details</h2><p>Set up the details you will use to sign in.</p></div>
         </div>
-        <div class="name-grid">
+        <div v-if="form.role !== 'PROVIDER'" class="name-grid">
           <div class="field"><label for="last-name">Last Name</label><input id="last-name" v-model="form.lastName" class="form-input" autocomplete="family-name" maxlength="200" required></div>
           <div class="field"><label for="first-name">First Name</label><input id="first-name" v-model="form.firstName" class="form-input" autocomplete="given-name" maxlength="200" required></div>
         </div>

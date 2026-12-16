@@ -312,6 +312,12 @@ export async function mockApi(event: H3Event, path: string) {
   }
   if (resource === 'admin' && id === 'users' && method === 'GET') {
     if (actor.role !== 'ADMIN' || !actor.verifiedAt || actor.approval !== 'APPROVED') throw createError({ statusCode: 403, message: 'An active administrator account is required.' })
+    if (!action && getQuery(event).limit !== undefined) {
+      const offset = Number(getQuery(event).offset ?? 0)
+      const limit = Number(getQuery(event).limit)
+      if (!Number.isInteger(offset) || offset < 0 || !Number.isInteger(limit) || limit < 1 || limit > 100) throw createError({ statusCode: 400, message: 'Invalid account page.' })
+      return accounts.filter(row => row.role !== 'ADMIN').slice(offset, offset + limit).map(({ id, name, email, role }) => ({ id, name, email, role }))
+    }
     const members = accounts.filter(row => ['TOURIST', 'PROVIDER', 'COORDINATOR'].includes(row.role) && row.verifiedAt && row.approval === 'APPROVED' && !row.deactivatedAt)
     if (!action) return members.map(({ id, name, email, role }) => ({ id, name, email, role })).sort((a, b) => a.name.localeCompare(b.name))
     const member = members.find(row => row.id === action)
@@ -334,6 +340,13 @@ export async function mockApi(event: H3Event, path: string) {
       available: coordinator.available, payoutReady: coordinator.payoutReady, affiliations: coordinator.affiliations,
     } : null }
   }
+  if (resource === 'admin' && id === 'users' && action && path.split('/')[3] === 'status' && method === 'PATCH') {
+    if (actor.role !== 'ADMIN' || !actor.verifiedAt || actor.approval !== 'APPROVED') throw createError({ statusCode: 403, message: 'An active administrator account is required.' })
+    const member = find(accounts, action)
+    if (member.role === 'ADMIN' || typeof body.active !== 'boolean') throw createError({ statusCode: 400, message: 'Choose a non-administrator account and valid status.' })
+    member.deactivatedAt = body.active ? null : now()
+    return { id: member.id, active: body.active }
+  }
   if (resource === 'admin' && id === 'users' && method === 'DELETE' && action && !path.split('/')[3]) {
     if (actor.role !== 'ADMIN' || !actor.verifiedAt || actor.approval !== 'APPROVED') throw createError({ statusCode: 403, message: 'An active administrator account is required.' })
     const member = accounts.find(row => row.id === action && ['TOURIST', 'PROVIDER', 'COORDINATOR'].includes(row.role) && row.verifiedAt && row.approval === 'APPROVED' && !row.deactivatedAt)
@@ -345,7 +358,12 @@ export async function mockApi(event: H3Event, path: string) {
   if (key === 'GET admin/coordinators') return [...coordinatorProfiles.values()].filter(row => !find(accounts, row.userId).deactivatedAt).map(row => ({
     ...row, linkUserId: { name: find(accounts, row.userId).name, approval: find(accounts, row.userId).approval },
   }))
-  if (key === 'GET applications/me') return { status: actor.approval, applicationNote: actor.applicationNote }
+  if (key === 'GET applications/me') return { status: actor.applicationStatus ?? actor.approval, applicationNote: actor.applicationNote }
+  if (key === 'DELETE applications/me') {
+    if (!['PROVIDER', 'COORDINATOR'].includes(actor.role) || actor.approval !== 'PENDING' || actor.applicationStatus === 'WITHDRAWN') throw createError({ statusCode: 409, message: 'Only a pending application can be withdrawn.' })
+    actor.applicationStatus = 'WITHDRAWN'
+    return { status: 'WITHDRAWN' }
+  }
   if (key === 'PATCH applications/me') {
     Object.assign(actor, { applicationNote: body.background, approval: 'PENDING', applicationStatus: 'PENDING' })
     return { status: actor.approval, applicationNote: actor.applicationNote }
@@ -386,6 +404,15 @@ export async function mockApi(event: H3Event, path: string) {
       coordinatorProfiles.set(actor.id, profile)
     }
     return profile
+  }
+  if (path === 'provider/branch' && ['GET', 'PATCH'].includes(method)) {
+    if (actor.role !== 'PROVIDER' || !actor.branch) throw createError({ statusCode: 403, message: 'A provider branch is required.' })
+    if (method === 'PATCH') {
+      if (typeof body.contact !== 'string' || !body.contact.trim() || typeof body.supportHours !== 'string' ||
+          (body.bookingUrl !== null && typeof body.bookingUrl !== 'string')) throw createError({ statusCode: 400, message: 'Enter valid branch details.' })
+      Object.assign(actor.branch, { contact: body.contact.trim(), supportHours: body.supportHours.trim(), bookingUrl: body.bookingUrl })
+    }
+    return actor.branch
   }
 
   if ((key === 'POST bookings') || (resource === 'bookings' && id && !action && method === 'PATCH')) {
@@ -573,6 +600,39 @@ export async function mockApi(event: H3Event, path: string) {
   if (resource === 'cases' && id) {
     const record = find(cases, id)
     if (method === 'GET' && (!action || action === 'history')) return record
+    if (actor.role === 'TOURIST' && record.touristId === actor.id && record.status === 'SUBMITTED' && !record.coordinatorId) {
+      if (!action && method === 'PATCH') {
+        const disruption = find(reports, body.reportId)
+        if (disruption.touristId !== actor.id) throw createError({ statusCode: 404, message: 'Report not found.' })
+        record.report = disruption
+        return record
+      }
+      if (action === 'items') {
+        const itemId = path.split('/')[3]
+        if (!itemId && method === 'POST') {
+          const booking = find(bookings, body.bookingId)
+          if (booking.touristId !== actor.id || booking.status !== 'VERIFIED' || !booking.actions?.includes(body.action) ||
+              items.some(item => item.bookingId === booking.id && !['CANCELLED', 'REJECTED', 'COMPLETED'].includes(cases.find(entry => entry.id === item.caseId)?.status))) {
+            throw createError({ statusCode: 409, message: 'Select an available verified booking and supported action.' })
+          }
+          const item = add(items, { ...body, caseId: id, booking, status: 'PENDING', offers: [] })
+          record.items.push(item)
+          return item
+        }
+        const item = record.items.find((entry: Row) => entry.id === itemId)
+        if (!item) throw createError({ statusCode: 404, message: 'Case item not found.' })
+        if (method === 'PATCH') {
+          if (!item.booking.actions?.includes(body.action) || typeof body.instructions !== 'string') throw createError({ statusCode: 400, message: 'Choose a supported action and valid instructions.' })
+          return Object.assign(item, { action: body.action, instructions: body.instructions })
+        }
+        if (method === 'DELETE') {
+          if (record.items.length <= 1) throw createError({ statusCode: 409, message: 'The case must retain a reservation.' })
+          record.items = record.items.filter((entry: Row) => entry.id !== itemId)
+          items.splice(items.indexOf(item), 1)
+          return { id: itemId, deleted: true }
+        }
+      }
+    }
     if (action === 'assign' && method === 'PATCH') {
       if ((actor.role !== 'TOURIST' && actor.role !== 'ADMIN') || (actor.role === 'TOURIST' && record.touristId !== actor.id)) {
         throw createError({ statusCode: 404, message: 'Case not found.' })
@@ -609,6 +669,17 @@ export async function mockApi(event: H3Event, path: string) {
   }
   if (resource === 'disputes' && action === 'resolve' && method === 'PATCH') {
     return Object.assign(find(disputes, id), body, { status: 'RESOLVED' })
+  }
+  if (resource === 'disputes' && id && !action && ['PATCH', 'DELETE'].includes(method)) {
+    const dispute = find(disputes, id)
+    const record = find(cases, dispute.caseId)
+    if (actor.role !== 'TOURIST' || record.touristId !== actor.id) throw createError({ statusCode: 404, message: 'Dispute not found.' })
+    if (dispute.status !== 'OPEN') throw createError({ statusCode: 409, message: 'Only an open dispute can be changed.' })
+    if (method === 'PATCH') {
+      if (typeof body.reason !== 'string' || !body.reason.trim()) throw createError({ statusCode: 400, message: 'Enter a dispute reason.' })
+      dispute.reason = body.reason.trim()
+    } else dispute.status = 'WITHDRAWN'
+    return dispute
   }
   if (resource === 'items' && id && action !== 'messages') {
     const item = find(items, id)

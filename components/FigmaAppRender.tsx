@@ -1,4 +1,3 @@
-// @ts-nocheck
 import { defineComponent, onBeforeUnmount, onMounted, nextTick, ref, watch, type PropType, type VNodeChild } from 'vue'
 import { useLocalStorage } from '@vueuse/core'
 import { useRoute, useRouter } from '#app'
@@ -20,9 +19,19 @@ import PortalMessages from './PortalMessages.vue'
 import PortalMessageRecipient from './PortalMessageRecipient.vue'
 import PortalNotifications from './PortalNotifications.vue'
 import AgreementSummary from './AgreementSummary.vue'
+import ProviderBranchSettings from './ProviderBranchSettings.vue'
+import HostedUserManagement from './HostedUserManagement.vue'
+import UnassignedCaseEditor from './UnassignedCaseEditor.vue'
 import '~/assets/css/role-portal.css'
 
-type SubmitEventWithForm = Event & { currentTarget: HTMLFormElement }
+declare module 'vue' {
+  interface InputHTMLAttributes {
+    defaultValue?: string | number
+  }
+  interface TextareaHTMLAttributes {
+    defaultValue?: string | number
+  }
+}
 
 const icons: Record<string, VNodeChild> = {
   home: <path d="m3 10 9-7 9 7M5 9v12h5v-6h4v6h5V9"/>,
@@ -50,7 +59,7 @@ const icons: Record<string, VNodeChild> = {
 
 const Icon = defineComponent({
   props: { name: { type: String, required: true }, size: { type: Number, default: 20 } },
-  setup(props) { return () => <svg aria-hidden="true" width={props.size} height={props.size} viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="1.75" strokeLinecap="round" strokeLinejoin="round" class="shrink-0">{icons[props.name] || icons.file}</svg> },
+  setup(props) { return () => <svg aria-hidden="true" width={props.size} height={props.size} viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.75" stroke-linecap="round" stroke-linejoin="round" class="shrink-0">{icons[props.name] || icons.file}</svg> },
 })
 
 const Button = defineComponent({
@@ -128,7 +137,7 @@ const nav: Record<Exclude<Role, "Public">, string[]> = {
   Tourist: ["Overview", "My bookings", "Road disruptions", "Coordination cases", "Messages"],
   "Booking Coordinator": ["Overview", "Assigned cases", "Availability", "Messages"],
   "Provider Representative": ["Branch Overview", "Service listings", "Booking verification", "Requests", "Messages"],
-  Administrator: ["Applications", "Cases", "Disputes", "Settlements", "Agreements"],
+  Administrator: ["Applications", "Accounts", "Cases", "Disputes", "Settlements", "Agreements"],
 };
 const navigationIcons: Record<string, string> = {
   Overview: 'home',
@@ -143,6 +152,7 @@ const navigationIcons: Record<string, string> = {
   Requests: 'headset',
   Messages: 'message',
   Applications: 'users',
+  Accounts: 'users',
   Cases: 'file',
   Disputes: 'shield',
   Settlements: 'ticket',
@@ -220,7 +230,7 @@ const phtDay = (timestamp: number) => Math.floor((timestamp + 8 * 3600000) / 864
 type Booking = { id: string; branch: number; providerId?: string; serviceId?: string | null; holder: string; touristId?: string; reference: string; service: string; channel: string; schedule: string; proof: string; status: string; policy: string; reason?: string; actions?: string[]; cancelled?: boolean };
 type Report = { id?: string; type: string; apiType?: string; time: string; place: string; impact: string; evidence: string[]; resolved?: boolean };
 type Offer = { id?: string; status?: string; time: string; extra: number; refund: number; expires: string; terms: string };
-type Item = { id: string; bookingId?: string; activeBookingKey?: string | null; action: string; stage: string; apiStatus?: string; offer?: Offer; reason?: string };
+type Item = { id: string; bookingId?: string; activeBookingKey?: string | null; action: string; instructions?: string; stage: string; apiStatus?: string; offer?: Offer; reason?: string };
 type Case = { id: string; displayId?: string; apiStatus?: string; report: Report; items: Item[]; deadline: string; preferences: string; review: string; reason: string; coordinator: string; coordinatorId?: string; touristName?: string; authorized: boolean; payment: string; completed: boolean; acknowledged: boolean; dispute: string; disputeId?: string; resolution: string; adjustment: number; payout: string; paidOutCents?: number; events: string[]; quoteCents?: number; paymentAmountCents?: number; commissionCents?: number; earningsCents?: number; earningsOwnerId?: string; holdReason?: string };
 type Application = { id: number; apiId?: string; role: Role; name: string; email: string; status: string; reason: string; details: string; history: string[]; branch?: number; category?: string; score?: number; responses?: string[]; images?: string[] };
 type Listing = { id: number; apiId?: string; branch: number; name: string; price: number; archived: boolean; description?: string; category?: string; priceUnit?: string };
@@ -256,7 +266,7 @@ const assessment = [
   ["What happens to payout during an open dispute?", "It goes on hold", "It is automatically recorded"],
 ];
 const f = (data: FormData, key: string) => String(data.get(key) || "").trim();
-const handle = (run: (data: FormData) => void | Promise<void>) => (event: SubmitEventWithForm) => { event.preventDefault(); void run(new FormData(event.currentTarget)); };
+const handle = (run: (data: FormData) => void | Promise<void>) => (event: SubmitEvent) => { event.preventDefault(); void run(new FormData(event.currentTarget as HTMLFormElement)); };
 const endStages = ["Confirmed", "Declined", "Offer declined", "Offer expired", "Withdrawn"];
 const checkoutStates: Record<string, string> = { CREATING: 'Checking', PENDING: 'Checking', EXPIRED: 'Expired', FAILED: 'Failed' }
 type CheckoutAttempt = { status: string; checkoutUrl?: string | null; reference?: string }
@@ -453,7 +463,8 @@ export default defineComponent({
         })
       }
       const historyDisputes = history?.linkedDisputeCaseId || []
-      const openDispute = historyDisputes.find((entry: any) => entry.activeKey) || historyDisputes[0]
+      const openDispute = historyDisputes.find((entry: any) => entry.activeKey) ||
+        [...historyDisputes].reverse().find((entry: any) => entry.status !== 'WITHDRAWN')
       const attempts = history?.linkedPaymentAttemptCaseId || []
       const attempt = checkout ? checkout.attempt : attempts[attempts.length - 1]
       const paymentState = source.payment || checkout?.payment ? 'Confirmed' : checkoutStates[attempt?.status] ?? 'Not started'
@@ -470,6 +481,7 @@ export default defineComponent({
           bookingId: item.bookingId || item.booking?.id,
           activeBookingKey: item.activeBookingKey,
           action: actionToUi(item.action),
+          instructions: item.instructions || '',
           apiStatus: item.status,
           stage: item.status === 'OFFERED' && offer?.id && presented.has(offer.id) ? 'Offer presented' : itemStageToUi(item.status),
           reason: item.resultNote || '',
@@ -488,8 +500,8 @@ export default defineComponent({
       const review = ['AWAITING_PAYMENT', 'IN_PROGRESS', 'COMPLETED'].includes(status) ? 'Eligible' : status === 'NEEDS_INFORMATION' ? 'Needs more information' : status === 'REJECTED' ? 'Rejected' : 'Pending review'
       const assignmentEvents = (history?.linkedCoordinatorAssignmentCaseId || []).map((entry: any) => `${entry.endedAt ? 'Coordinator assignment ended' : 'Coordinator assigned'} · ${localTime(entry.createdAt)}`)
       const updateEvents = (history?.linkedCaseIncidentUpdateCaseId || []).map((entry: any) => `${entry.note} · ${localTime(entry.createdAt)}`)
-      const deadlineText = (source.items || []).map(item => item.instructions?.split('\n')
-        .find(line => line.startsWith('Decision deadline (PHT): '))?.slice('Decision deadline (PHT): '.length)).find(Boolean)
+      const deadlineText = (source.items || []).map((item: any) => item.instructions?.split('\n')
+        .find((line: string) => line.startsWith('Decision deadline (PHT): '))?.slice('Decision deadline (PHT): '.length)).find(Boolean)
       const quoteEvents = (history?.linkedCaseQuoteCaseId || []).map((entry: any) => `Coordination quote recorded · ${localTime(entry.createdAt)}`)
       const paymentEvents = attempts.map((entry: any) => `Payment ${entry.status.toLowerCase()} · ${entry.reference}`)
       return {
@@ -499,7 +511,7 @@ export default defineComponent({
         report: mapReport(source.report, history),
         items: itemList,
         deadline: source.deadline || (deadlineText ? fromLocal(deadlineText) : new Date(Date.parse(source.createdAt || new Date().toISOString()) + 48 * 3600000).toISOString()),
-        preferences: source.preferences || (source.items || []).map(item => item.instructions?.split('\n').find(line => line.startsWith('Preferences: '))?.slice('Preferences: '.length)).find(Boolean) || '',
+        preferences: source.preferences || (source.items || []).map((item: any) => item.instructions?.split('\n').find((line: string) => line.startsWith('Preferences: '))?.slice('Preferences: '.length)).find(Boolean) || '',
         review,
         reason: source.reviewNote || '',
         coordinator: detail?.coordinator?.name || source.coordinator?.name || '',
@@ -636,7 +648,7 @@ export default defineComponent({
           setCoordinatorProfile(await session.request('/coordinator/profile'))
           const ownApplication = await session.request<any>('/applications/me').catch(() => null)
           const idx = profiles.findIndex(profile => profile.apiId === current.branch?.id)
-          const ownStatus = ownApplication?.status === 'NEEDS_REVISION' ? 'Needs revision' : ownApplication?.status === 'REJECTED' ? 'Rejected' : current.approval === 'APPROVED' ? 'Approved' : 'Pending'
+          const ownStatus = ownApplication?.status === 'WITHDRAWN' ? 'Withdrawn' : ownApplication?.status === 'NEEDS_REVISION' ? 'Needs revision' : ownApplication?.status === 'REJECTED' ? 'Rejected' : current.approval === 'APPROVED' ? 'Approved' : 'Pending'
           setApplications([{
             id: 1, apiId: current.id, role: uiRole, name: current.name, email: current.email,
             status: ownStatus, reason: current.reviewNote || '',
@@ -651,10 +663,10 @@ export default defineComponent({
           if (ownBranch && idx >= 0) setProfiles(previous => previous.map((profile, index) => index === idx ? {
             ...profile, name: ownBranch.name, barangay: ownBranch.barangay, address: ownBranch.address,
             contact: ownBranch.contact, hours: ownBranch.supportHours, policy: ownBranch.policy,
-            bookingUrl: ownBranch.bookingUrl || '', category: categoryToUi(ownBranch.category),
+            bookingUrl: ownBranch.bookingUrl || '', category: ownBranch.category ? categoryToUi(ownBranch.category) : profile.category,
           } : profile))
           const ownApplication = await session.request<any>('/applications/me').catch(() => null)
-          const ownStatus = ownApplication?.status === 'NEEDS_REVISION' ? 'Needs revision' : ownApplication?.status === 'REJECTED' ? 'Rejected' : current.approval === 'APPROVED' ? 'Approved' : 'Pending'
+          const ownStatus = ownApplication?.status === 'WITHDRAWN' ? 'Withdrawn' : ownApplication?.status === 'NEEDS_REVISION' ? 'Needs revision' : ownApplication?.status === 'REJECTED' ? 'Rejected' : current.approval === 'APPROVED' ? 'Approved' : 'Pending'
           setApplications([{
             id: 1, apiId: current.id, role: uiRole, name: current.name, email: current.email,
             status: ownStatus, reason: current.reviewNote || '',
@@ -824,7 +836,8 @@ export default defineComponent({
   const rep = applications.find(a => a.id === identity && a.role === "Provider Representative") || applications.find(a => a.branch === branch);
   const branchIndex = rep?.branch ?? branch;
   const isApproved = role === "Provider Representative" ? rep?.status === "Approved" : account?.status === "Approved";
-  const ownedBookings = session.user?.role === 'TOURIST' ? bookings.filter(b => b.touristId === session.user.id) : []
+  const touristUserId = session.user?.role === 'TOURIST' ? session.user.id : ''
+  const ownedBookings = touristUserId ? bookings.filter(b => b.touristId === touristUserId) : []
   const activeCaseByBooking = new Map<string, Case>()
   for (const c of cases) {
     if (c.completed || c.review === 'Rejected' || c.apiStatus === 'CANCELLED') continue
@@ -1033,7 +1046,7 @@ export default defineComponent({
   function reasonDialog(title: string, label: string, run: (reason: string) => void) {
     setDialog({ title, body: <form class="grid gap-4" onSubmit={handle(data => { const text = f(data, "reason"); if (text) { run(text); setDialog(null); } })}><Field label={label}><textarea class={input} name="reason" required rows={3}/></Field><Button type="submit">Record decision</Button></form> });
   }
-  const caseStatus = (c: Case) => c.completed ? (c.items.every(i => i.stage === "Confirmed") ? "Successful" : c.items.some(i => i.stage === "Confirmed") ? "Partially successful" : "Unsuccessful") : c.review !== "Eligible" ? c.review : !c.authorized ? "Awaiting authorization" : c.payment !== "Confirmed" ? "Awaiting payment" : "Coordination in progress";
+  const caseStatus = (c: Case) => c.apiStatus === 'CANCELLED' ? 'Withdrawn' : c.completed ? (c.items.every(i => i.stage === "Confirmed") ? "Successful" : c.items.some(i => i.stage === "Confirmed") ? "Partially successful" : "Unsuccessful") : c.review !== "Eligible" ? c.review : !c.authorized ? "Awaiting authorization" : c.payment !== "Confirmed" ? "Awaiting payment" : "Coordination in progress";
   const newCase = async (data: FormData) => {
     const token = session.token;
     if (apiBusy || !token) return;
@@ -1192,7 +1205,7 @@ export default defineComponent({
           <div class="mt-5 grid gap-3.5 md:grid-cols-3">{steps.map(([icon, title, copy], i) => <article key={title} class="relative rounded-2xl border border-line bg-white px-5 py-5 shadow-[0_2px_7px_#172b5207]"><span class="grid size-10 place-items-center rounded-[10px] bg-blue-50 text-pressed"><Icon name={icon}/></span><span class="absolute top-6 right-5 font-display text-xs font-bold tracking-wider text-ink">0{i + 1}</span><h3 class="mt-3 font-display text-[17px] font-extrabold tracking-tight">{title}</h3><p class="mt-1.5 max-w-[335px] text-sm leading-relaxed text-ink">{copy}</p></article>)}</div>
         </section>
         <section id="providers" class="mt-10 scroll-mt-6">
-          <div class="flex flex-wrap items-end justify-between gap-3"><div><p class="mb-1 text-xs font-extrabold tracking-[.14em] text-pressed uppercase">The local network</p><Title text="Find approved Butuan City branches that can help with an existing reservation.">Explore approved providers</Title></div><label class="text-sm font-bold"><span class="sr-only">Filter provider category</span><select class={input} value={category} onChange={e => setCategory(e.target.value)}>{["All categories", ...new Set(profiles.map(b => b.category))].map(b => <option key={b}>{b}</option>)}</select></label></div>
+          <div class="flex flex-wrap items-end justify-between gap-3"><div><p class="mb-1 text-xs font-extrabold tracking-[.14em] text-pressed uppercase">The local network</p><Title text="Find approved Butuan City branches that can help with an existing reservation.">Explore approved providers</Title></div><label class="text-sm font-bold"><span class="sr-only">Filter provider category</span><select class={input} value={category} onChange={e => setCategory((e.currentTarget as HTMLSelectElement).value)}>{["All categories", ...new Set(profiles.map(b => b.category))].map(b => <option key={b}>{b}</option>)}</select></label></div>
           <div class="mt-5 grid gap-4 sm:grid-cols-2 lg:grid-cols-4">{profiles.map((b, i) => ({ ...b, i })).filter(b => category === "All categories" || b.category === category).map(b => <article key={b.i} class="overflow-hidden rounded-2xl border border-line bg-white shadow-[0_2px_7px_#172b5207]"><div class="relative"><Photo key={b.i} src={`/provider-${b.i < 4 ? b.i : branches.findIndex(c => c.category === b.category)}.webp`} class="h-[148px] w-full object-cover"/><span class="absolute top-3 right-3"><Badge>Approved</Badge></span></div><div class="p-4"><p class="flex items-center gap-1.5 text-sm font-bold text-pressed"><Icon name={branches.find(c => c.category === b.category)?.icon || "pin"} size={16}/>{b.category}</p><h3 class="mt-1.5 font-display text-[17px] font-extrabold">{b.name}</h3><p class="mt-1 flex items-center gap-1 text-sm text-ink"><Icon name="pin" size={15}/>{b.address || b.barangay}</p><button onClick={() => { setBranch(b.i); navigate("Provider details"); }} class="mt-2 inline-flex min-h-11 items-center gap-2 text-sm font-bold text-pressed hover:underline">View provider <Icon name="arrow" size={16}/></button></div></article>)}</div>
         </section>
         <div class="mt-8 flex flex-wrap items-center gap-3 rounded-2xl border border-blue-200 bg-blue-50 p-5"><span class="grid size-10 place-items-center rounded-xl bg-white text-pressed"><Icon name="shield"/></span><div><strong>Your original booking stays with the provider.</strong><p class="text-sm text-ink">AgianButuan coordinates requests. Changes are made only after you approve the terms and the provider confirms.</p></div></div>
@@ -1238,7 +1251,7 @@ export default defineComponent({
         {canSimulateVerification
           ? <Button disabled={apiBusy} onClick={() => complete()}>Simulate email verification</Button>
           : <form class="grid gap-3" onSubmit={handle(async d => { await complete(f(d, 'token')); })}>
-          <Field label="Verification code"><input class={input} name="token" value={verificationToken} onChange={e => setVerificationToken((e.currentTarget as HTMLInputElement).value)} minLength={64} maxLength={64} required autoComplete="one-time-code"/></Field>
+          <Field label="Verification code"><input class={input} name="token" value={verificationToken} onChange={e => setVerificationToken((e.currentTarget as HTMLInputElement).value)} minlength={64} maxlength={64} required autocomplete="one-time-code"/></Field>
           <Button type="submit" disabled={apiBusy}>{apiBusy ? 'Verifying…' : 'Verify email'}</Button>
         </form>}
         <Button kind="secondary" disabled={apiBusy || !email} onClick={async () => {
@@ -1318,13 +1331,13 @@ export default defineComponent({
           setApiBusy(false);
         }
       })}>
-        <Field label="Account role"><select class={input} value={authRole} onChange={e => setAuthRole((e.currentTarget as HTMLSelectElement).value as Role)}>{roles.slice(1, 4).map(r => <option key={r}>{r}</option>)}</select></Field>
+        <Field label="Account role"><select class={input} value={authRole} onChange={e => setAuthRole((e.currentTarget as HTMLSelectElement).value as Role)}>{(['Tourist', 'Booking Coordinator', 'Provider Representative'] as const).map(r => <option key={r}>{r}</option>)}</select></Field>
         {!signing && <Field label={authRole === "Provider Representative" ? "Representative’s full name" : "Full name"}><input class={input} name="name" required/></Field>}
-        <Field label="Email address"><input class={input} name="email" type="email" placeholder="you@example.com" defaultValue={email} required autoComplete="email"/></Field>
-        <Field label="Demo password (do not use a real password)"><input class={input} name="password" type="password" minLength={12} required autoComplete={signing ? 'current-password' : 'new-password'}/></Field>
+        <Field label="Email address"><input class={input} name="email" type="email" placeholder="you@example.com" defaultValue={email} required autocomplete="email"/></Field>
+        <Field label="Demo password (do not use a real password)"><input class={input} name="password" type="password" minlength={12} required autocomplete={signing ? 'current-password' : 'new-password'}/></Field>
         {!signing && authRole !== "Tourist" && <><Field label="Application background"><textarea class={input} name="background" required rows={3}/></Field><Field label="Supporting document reference"><input class={input} name="docs" required placeholder="E.g. business-permit.pdf"/></Field></>}
         {!signing && authRole === "Provider Representative" && <div class="grid gap-4 rounded-xl border border-line p-4 sm:grid-cols-2"><h3 class="font-bold sm:col-span-2">Business branch details</h3>{[["Branch name","branch"],["Barangay","barangay"],["Butuan City address","address"],["Public contact","contact"],["Support hours (PHT)","hours"],["Booking policy","policy"]].map(([label,key]) => <Field key={key} label={label}><input class={input} name={key} required/></Field>)}<Field label="Category"><select name="category" class={input}>{branches.map(b => <option key={b.category}>{b.category}</option>)}</select></Field></div>}
-        {!signing && authRole === "Booking Coordinator" && <><Note>Test platform fee: ₱50 for the first eligible booking plus ₱30 for each additional booking. The platform commission is 10%; the remaining balance is coordinator earnings before adjustments.</Note><h3 class="font-display text-lg font-extrabold">Ten-question assessment</h3>{assessmentItems.map((entry, i) => <Field key={entry.question} label={`${i + 1}. ${entry.question}`}><select class={input} required name={`q${i}`} defaultValue=""><option value="" disabled>Select an answer</option>{entry.choices.map((answer, index) => <option key={answer} value={index}>{answer}</option>)}</select></Field>)}</>}
+        {!signing && authRole === "Booking Coordinator" && <><Note>Test platform fee: ₱50 for the first eligible booking plus ₱30 for each additional booking. The platform commission is 10%; the remaining balance is coordinator earnings before adjustments.</Note><h3 class="font-display text-lg font-extrabold">Ten-question assessment</h3>{assessmentItems.map((entry, i) => <Field key={entry.question} label={`${i + 1}. ${entry.question}`}><select class={input} required name={`q${i}`}><option value="" disabled selected>Select an answer</option>{entry.choices.map((answer, index) => <option key={answer} value={index}>{answer}</option>)}</select></Field>)}</>}
         {!signing && <><details class="rounded-xl bg-blue-50 p-3 text-sm"><summary class="flex min-h-11 items-center gap-2 font-bold">Read the {authRole.toLowerCase()} agreement · v1.2 <Icon name="down" size={16}/></summary><p class="pb-2 leading-relaxed text-ink">{authRole === "Tourist" ? "You authorize an exact scope before checkout and approve any proposed change separately. The coordination fee pays for assistance, not a guaranteed outcome." : authRole === "Booking Coordinator" ? "Keep evidence private, contact only the relevant providers after payment and authorization, and present exact offers without approving on the tourist’s behalf." : "Verify only your branch’s reservations, disclose terms and expiry clearly, and confirm changes only after express tourist approval."}</p></details><label class="flex min-h-11 items-center gap-3 text-sm font-bold"><input type="checkbox" class="size-5 accent-action" required/> I have read and accept this role agreement.</label></>}
         <Button type="submit" disabled={apiBusy}>{apiBusy ? 'Please wait…' : signing ? "Sign in to demo" : "Continue to email verification"} <Icon name="arrow" size={16}/></Button>
         <Button kind="ghost" onClick={() => navigate(signing ? "Create account" : "Sign in")}>{signing ? "Create an account instead" : "Already have an account? Sign in"}</Button>
@@ -1516,12 +1529,13 @@ export default defineComponent({
               method: saved ? 'PATCH' : 'POST', body,
             })
             if (token !== session.token) return
-            incident = mapReport(updated)
+            const nextIncident = mapReport(updated)
+            incident = nextIncident
             startNewReport.value = false
             editingReportId.value = ''
             reportLocation.value = ''
-            setReport(incident)
-            setReports(previous => [incident, ...previous.filter(entry => entry.id !== incident.id)])
+            setReport(nextIncident)
+            setReports(previous => [nextIncident, ...previous.filter(entry => entry.id !== nextIncident.id)])
             if (!saved) setSelected({})
           }
           const failed: File[] = []
@@ -1590,7 +1604,7 @@ export default defineComponent({
           return <article key={b.id} class="portal-card grid gap-3 border border-line bg-white p-4 sm:grid-cols-2">
             <label class="flex min-h-11 items-center gap-3 text-sm font-bold">
               <input type="checkbox" class="size-5 shrink-0 accent-action" checked={Boolean(selectedAction)} disabled={Boolean(reason) || apiBusy || Boolean(bookingLoadError.value)} onChange={e => {
-                const checked = e.currentTarget.checked
+                const checked = (e.currentTarget as HTMLInputElement).checked
                 setSelected(previous => {
                   const next = { ...previous }
                   if (checked) next[b.id] = b.actions![0]!
@@ -1600,7 +1614,7 @@ export default defineComponent({
               }}/>
               <span>{profiles.find(p => p.apiId === b.providerId)?.name || 'Provider branch'}<span class="block font-normal text-ink">{b.service}</span></span>
             </label>
-            {selectedAction ? <Field label="Requested change"><select class={input} value={selectedAction} onChange={e => setSelected(previous => ({ ...previous, [b.id]: e.currentTarget.value }))}>
+            {selectedAction ? <Field label="Requested change"><select class={input} value={selectedAction} onChange={e => setSelected(previous => ({ ...previous, [b.id]: (e.currentTarget as HTMLSelectElement).value }))}>
               {b.actions?.map(action => <option key={action}>{action}</option>)}
             </select></Field> : <div class="flex flex-wrap items-center gap-2">
               {b.status === 'Verified' && reason && <Badge>Verified</Badge>}
@@ -1706,6 +1720,16 @@ export default defineComponent({
 
   function caseDetail(mode: "tourist" | "coordinator" | "admin") {
     const c = activeCase!;
+    const changeDispute = async (method: 'PATCH' | 'DELETE', reason?: string) => {
+      if (!c.disputeId || apiBusy) return
+      setApiBusy(true)
+      try {
+        await session.request(`/disputes/${c.disputeId}`, { method, ...(reason ? { body: { reason } } : {}) })
+        await refreshWorkspace()
+        setToast(method === 'PATCH' ? 'Dispute updated.' : 'Dispute withdrawn.')
+      } catch (error: any) { setToast(error?.message || 'The dispute could not be updated.') }
+      finally { setApiBusy(false) }
+    }
     return <div class="portal-case-detail">
       <section class={`${detailCard} portal-case-summary`} aria-labelledby="case-detail-title">
         <header class="portal-card-header">
@@ -1734,6 +1758,11 @@ export default defineComponent({
         <div class="portal-card-actions">
           {mode === "admin" && !c.completed && <Button onClick={assignment}>{c.coordinator ? "Reassign coordinator" : "Assign coordinator"}</Button>}
           {mode === 'tourist' && canAssignCoordinator(c) && <Button disabled={apiBusy} onClick={() => void assignFromCase(c)}>Assign coordinator</Button>}
+          {mode === 'tourist' && ['SUBMITTED', 'ASSIGNED', 'NEEDS_INFORMATION', 'AWAITING_PAYMENT'].includes(c.apiStatus || '') && c.payment !== 'Confirmed' &&
+            <Button kind="secondary" disabled={apiBusy} onClick={() => confirm('Withdraw case?', 'The case will be withdrawn and its reservations released.', 'Withdraw case', async () => {
+              try { await session.request(`/cases/${c.id}/withdraw`, { method: 'POST' }); await refreshWorkspace(); setToast('Case withdrawn.'); }
+              catch (error: any) { setToast(error?.message || 'The case could not be withdrawn.'); }
+            })}>Withdraw case</Button>}
           {mode !== 'admin' && hasCoordinator(c) && <PortalMessageRecipient name={mode === 'tourist' ? c.coordinator || 'Booking coordinator' : c.touristName || 'Tourist'}>
             <Button kind="secondary" onClick={() => openThread(caseThreadKey(c.id))}>{mode === 'tourist' ? 'Message coordinator' : 'Message tourist'}</Button>
           </PortalMessageRecipient>}
@@ -1746,6 +1775,13 @@ export default defineComponent({
         </div>
       </section>
       {mode === "tourist" && c.review === "Eligible" && c.coordinator && !c.authorized && !c.completed && authorization(c)}
+      {mode === 'tourist' && canAssignCoordinator(c) && <UnassignedCaseEditor key={c.id} caseId={c.id} reportId={c.report.id}
+        items={c.items.map(item => ({ id: item.id, bookingId: item.bookingId, action: actions.includes(item.action) ? actionToApi(item.action) : item.action, instructions: item.instructions || '' }))}
+        bookings={ownedBookings.filter(booking => c.items.some(item => item.bookingId === booking.id) || !bookingUnavailableReason(booking))
+          .map(booking => ({ id: booking.id, service: booking.service, actions: (booking.actions || []).map(action => actions.includes(action) ? actionToApi(action) : action) }))}
+        reports={reports.filter((entry): entry is Report & { id: string } => Boolean(entry.id))
+          .map(entry => ({ id: entry.id, label: `${entry.type} · ${localTime(entry.time)}` }))}
+        refresh={refreshWorkspace}/>}
       {mode === "tourist" && c.authorized && !c.completed && checkout()}
       {mode === "coordinator" && (!c.authorized || c.payment !== "Confirmed") && <Note>Sending provider requests is locked until the tourist authorizes the assigned coordinator and payment is confirmed.</Note>}
       <section class="portal-case-outcomes" aria-labelledby="case-outcomes-title">
@@ -1753,7 +1789,7 @@ export default defineComponent({
         {c.items.map(i => itemCard(c, i, mode))}
       </section>
       {mode === "coordinator" && !c.completed && <div class={`${panel} grid gap-3`}><Title text="Every booking needs a final outcome before completion.">Complete coordination</Title><div><Button disabled={!c.authorized || c.payment !== "Confirmed" || !c.items.every(i => endStages.includes(i.stage))} onClick={() => updateCase({ completed: true }, "Coordinator completed the case")}>Complete case</Button></div></div>}
-      {c.completed && mode === "tourist" && <div class={`${panel} grid gap-3`}><Title text="Provider decisions follow the original reservation terms. Your coordination fee covers assistance.">{caseStatus(c)}</Title>{c.dispute && <Note><strong>{c.resolution ? "Dispute resolved" : "Service dispute open · Payout on hold"}</strong><p>{c.dispute}</p>{c.resolution && <p>{c.resolution}</p>}</Note>}<div class="flex flex-wrap gap-2"><Button disabled={c.acknowledged} onClick={() => updateCase({ acknowledged: true }, "Tourist acknowledged completion")}>{c.acknowledged ? "Completion acknowledged" : "Acknowledge completion"}</Button><Button kind="secondary" disabled={Boolean(c.dispute || c.payout)} onClick={() => reasonDialog("File a dispute", "Explain the coordination service issue", reason => updateCase({ dispute: reason }, "Tourist filed a service dispute; payout placed on hold"))}>File a dispute</Button></div></div>}
+      {c.completed && mode === "tourist" && <div class={`${panel} grid gap-3`}><Title text="Provider decisions follow the original reservation terms. Your coordination fee covers assistance.">{caseStatus(c)}</Title>{c.dispute && <Note><strong>{c.resolution ? "Dispute resolved" : "Service dispute open · Payout on hold"}</strong><p>{c.dispute}</p>{c.resolution && <p>{c.resolution}</p>}</Note>}<div class="flex flex-wrap gap-2"><Button disabled={c.acknowledged} onClick={() => updateCase({ acknowledged: true }, "Tourist acknowledged completion")}>{c.acknowledged ? "Completion acknowledged" : "Acknowledge completion"}</Button><Button kind="secondary" disabled={Boolean(c.dispute || c.payout)} onClick={() => reasonDialog("File a dispute", "Explain the coordination service issue", reason => updateCase({ dispute: reason }, "Tourist filed a service dispute; payout placed on hold"))}>File a dispute</Button>{c.disputeId && !c.resolution && <><Button kind="secondary" disabled={apiBusy} onClick={() => reasonDialog('Correct dispute', 'Updated dispute reason', reason => void changeDispute('PATCH', reason))}>Correct dispute</Button><Button kind="secondary" disabled={apiBusy} onClick={() => confirm('Withdraw dispute?', 'The dispute will be withdrawn and its record retained.', 'Withdraw dispute', () => void changeDispute('DELETE'))}>Withdraw dispute</Button></>}</div></div>}
       {(c.completed || mode !== "tourist") && fees(c)}
       <div class={panel}><h3 class="mb-3 font-display text-lg font-extrabold">Case timeline</h3><ol class="grid gap-3 border-l-2 border-blue-200 pl-4 text-sm text-ink">{[...c.events].reverse().map((event, j) => <li class="relative before:absolute before:top-1.5 before:-left-[21px] before:size-2 before:rounded-full before:bg-action" key={j}>{event}</li>)}</ol></div>
     </div>;
@@ -1847,7 +1883,10 @@ export default defineComponent({
   }
 
   function applicationState(a: Application | undefined) {
-    return <section class={`${panel} grid gap-4`}><div><Badge>{a?.status || "Pending approval"}</Badge></div><Title text="Production access to case, booking, and listing actions is restricted to approved staff.">{role === "Provider Representative" ? "Branch not approved for workspace actions" : "Coordinator approval required"}</Title>{a?.reason && <Note>{a.reason}</Note>}{a && <><p class="text-sm text-ink">{a.details}</p>{a.status === "Needs revision" && <form class="grid gap-3" onSubmit={handle(async d => { try { await session.request('/applications/me', { method: 'PATCH', body: { background: f(d, 'revised'), attachmentRefs: [] } }); await session.refresh(); await refreshWorkspace(); setToast('Revised application sent to the administrator.'); } catch (error: any) { setToast(error?.message || 'The application revision could not be saved.'); } })}><Field label="Revised details or document reference"><textarea class={input} required name="revised" rows={3}/></Field><div><Button type="submit">Resubmit application</Button></div></form>}</>}</section>;
+    return <section class={`${panel} grid gap-4`}><div><Badge>{a?.status || "Pending approval"}</Badge></div><Title text="Production access to case, booking, and listing actions is restricted to approved staff.">{role === "Provider Representative" ? "Branch not approved for workspace actions" : "Coordinator approval required"}</Title>{a?.reason && <Note>{a.reason}</Note>}{a && <><p class="text-sm text-ink">{a.details}</p>{a.status === "Needs revision" && <form class="grid gap-3" onSubmit={handle(async d => { try { await session.request('/applications/me', { method: 'PATCH', body: { background: f(d, 'revised'), attachmentRefs: [] } }); await session.refresh(); await refreshWorkspace(); setToast('Revised application sent to the administrator.'); } catch (error: any) { setToast(error?.message || 'The application revision could not be saved.'); } })}><Field label="Revised details or document reference"><textarea class={input} required name="revised" rows={3}/></Field><div><Button type="submit">Resubmit application</Button></div></form>}{['Pending', 'Needs revision'].includes(a.status) && <div><Button kind="secondary" disabled={apiBusy} onClick={() => confirm('Withdraw application?', 'Your application will be withdrawn from review.', 'Withdraw application', async () => {
+      try { await session.request('/applications/me', { method: 'DELETE' }); await session.refresh(); await refreshWorkspace(); setToast('Application withdrawn.'); }
+      catch (error: any) { setToast(error?.message || 'The application could not be withdrawn.'); }
+    })}>Withdraw application</Button></div>}</>}</section>;
   }
 
   function coordinatorView() {
@@ -1856,7 +1895,7 @@ export default defineComponent({
     if (view === "Assigned cases") return caseQueue("coordinator", view);
     if (view === "Availability") return <div class="portal-stack">
       {portalPageHeading('Availability and payout readiness', 'Only approved, available coordinators can receive new assignments.')}
-      <section class={`${panel} grid gap-4`}><label class="flex min-h-11 items-center gap-3 text-sm font-bold"><input class="size-5 accent-action" type="checkbox" checked={availability[coordinatorName] !== false} onChange={async e => { const available = e.target.checked; setAvailability(p => ({ ...p, [coordinatorName]: available })); try { const updated = await session.request('/coordinator/profile', { method: 'PATCH', body: { available, payoutReady: Boolean(coordinatorProfile?.payoutReady), providerAffiliations: coordinatorProfile?.affiliations ? coordinatorProfile.affiliations.split(',').map((value: string) => value.trim()).filter(Boolean) : [] } }); setCoordinatorProfile(updated); } catch (error: any) { setToast(error?.message || 'Availability could not be saved.'); } }}/>Available for new coordination cases</label><label class="flex min-h-11 items-center gap-3 text-sm font-bold"><input class="size-5 accent-action" type="checkbox" checked={Boolean(payoutReady[coordinatorName])} onChange={async e => { const payoutReadyValue = e.target.checked; setPayoutReady(p => ({ ...p, [coordinatorName]: payoutReadyValue })); try { const updated = await session.request('/coordinator/profile', { method: 'PATCH', body: { available: coordinatorProfile?.available ?? true, payoutReady: payoutReadyValue, providerAffiliations: coordinatorProfile?.affiliations ? coordinatorProfile.affiliations.split(',').map((value: string) => value.trim()).filter(Boolean) : [] } }); setCoordinatorProfile(updated); } catch (error: any) { setToast(error?.message || 'Payout readiness could not be saved.'); } }}/>Test payout details ready</label><Note>Coordinators need to be available and payout-ready to receive new cases.</Note></section>
+      <section class={`${panel} grid gap-4`}><label class="flex min-h-11 items-center gap-3 text-sm font-bold"><input class="size-5 accent-action" type="checkbox" checked={availability[coordinatorName] !== false} onChange={async e => { const available = (e.currentTarget as HTMLInputElement).checked; setAvailability(p => ({ ...p, [coordinatorName]: available })); try { const updated = await session.request('/coordinator/profile', { method: 'PATCH', body: { available, payoutReady: Boolean(coordinatorProfile?.payoutReady), providerAffiliations: coordinatorProfile?.affiliations ? coordinatorProfile.affiliations.split(',').map((value: string) => value.trim()).filter(Boolean) : [] } }); setCoordinatorProfile(updated); } catch (error: any) { setToast(error?.message || 'Availability could not be saved.'); } }}/>Available for new coordination cases</label><label class="flex min-h-11 items-center gap-3 text-sm font-bold"><input class="size-5 accent-action" type="checkbox" checked={Boolean(payoutReady[coordinatorName])} onChange={async e => { const payoutReadyValue = (e.currentTarget as HTMLInputElement).checked; setPayoutReady(p => ({ ...p, [coordinatorName]: payoutReadyValue })); try { const updated = await session.request('/coordinator/profile', { method: 'PATCH', body: { available: coordinatorProfile?.available ?? true, payoutReady: payoutReadyValue, providerAffiliations: coordinatorProfile?.affiliations ? coordinatorProfile.affiliations.split(',').map((value: string) => value.trim()).filter(Boolean) : [] } }); setCoordinatorProfile(updated); } catch (error: any) { setToast(error?.message || 'Payout readiness could not be saved.'); } }}/>Test payout details ready</label><Note>Coordinators need to be available and payout-ready to receive new cases.</Note></section>
     </div>;
     const assigned = cases.filter(c => c.coordinator === coordinatorName);
     const caseCounts = coordinationDashboardCounts(assigned)
@@ -1994,11 +2033,13 @@ export default defineComponent({
         { value: providerRequests.length, label: 'Provider requests', icon: 'headset' },
       ])}
       {dashboardActivity('Branch reservation status', reservationStatus.chart, 'Reservations submitted to this branch will appear here by status.')}
+      <ProviderBranchSettings onSaved={() => void refreshWorkspace()}/>
     </div>
   }
 
   function adminView() {
     if (view === "Cases") return caseQueue("admin", "Case monitoring");
+    if (view === "Accounts") return <div class="portal-stack">{portalPageHeading('Accounts', 'Review and manage account access.')}<HostedUserManagement/></div>;
     if (view === "Applications") {
       const applicationsOverview = <>
         {portalPageHeading('Applications', 'Review applicant documents, assessment results, and role permissions.')}
@@ -2043,7 +2084,7 @@ export default defineComponent({
             </header>
             <div class="portal-card-body">
               <p class="break-words text-sm text-ink">{a.details}</p>
-              {Boolean(a.images?.length) && <section aria-label="Supporting images" class="grid gap-2">
+              {a.images && a.images.length > 0 && <section aria-label="Supporting images" class="grid gap-2">
                 <h3 class="text-sm font-bold">Supporting images</h3>
                 <div class="grid gap-2 sm:grid-cols-2">{a.images.map((image, index) =>
                   <img key={index} src={image} alt={`Application image ${index + 1}`} class="max-h-48 w-full rounded-lg border border-line bg-slate-50 object-contain"/>)}</div>
@@ -2112,7 +2153,7 @@ export default defineComponent({
   }
 
   const publicView = role === 'Public'
-  const labels = publicView ? [] : nav[role]
+  const labels = role === 'Public' ? [] : nav[role]
   const brand = publicView ? <Logo/> : <span class="portal-brand"><img src="/agianbutuan-wordmark.png" alt="AgianButuan"/></span>
   const brandAction = () => navigate(publicView ? 'Home' : labels[0])
   const brandLabel = publicView ? 'AgianButuan home' : 'AgianButuan workspace'

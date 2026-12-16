@@ -14,9 +14,10 @@ type User = {
   approval: string
   verifiedAt?: string | null
   reviewNote?: string | null
+  applicationNote?: string | null
   agreementVersion?: string | null
   agreementAcceptedAt?: string | null
-  branch?: { id: string; name: string; address: string; barangay: string; contact: string; supportHours: string; policy: string } | null
+  branch?: { id: string; name: string; address: string; barangay: string; contact: string; supportHours: string; policy: string; category?: string; bookingUrl?: string | null } | null
 }
 
 export const useSessionStore = defineStore('session', () => {

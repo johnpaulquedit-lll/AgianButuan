@@ -2,6 +2,41 @@ import { createApp, eventHandler, getRequestURL, toWebHandler } from 'h3'
 import { expect, test } from 'vitest'
 import { mockApi } from '../server/utils/mock-api'
 
+test('mock hosted branch and account status controls preserve their updates', async () => {
+  const app = createApp()
+  app.use(eventHandler(event => mockApi(event, getRequestURL(event).pathname.slice(1))))
+  const handle = toWebHandler(app)
+  const request = (path: string, init?: RequestInit) => handle(new Request('http://localhost/' + path, init))
+  const login = async (email: string) => {
+    const response = await request('auth/login', {
+      method: 'POST', headers: { 'content-type': 'application/json' },
+      body: JSON.stringify({ email, password: 'AgianDemo2026!' }),
+    })
+    const { accessToken } = await response.json()
+    return { 'content-type': 'application/json', authorization: 'Bearer ' + accessToken }
+  }
+  const admin = await login('admin@agianbutuan.test')
+  const provider = await login('provider@agianbutuan.test')
+  const original = await (await request('provider/branch', { headers: provider })).json()
+  const users = await (await request('admin/users?offset=0&limit=50', { headers: admin })).json()
+  const member = users.find((user: { email: string }) => user.email === 'provider@agianbutuan.test')
+  const updateStatus = (active: boolean) => request(`admin/users/${member.id}/status`, {
+    method: 'PATCH', headers: admin, body: JSON.stringify({ active }),
+  })
+  const updateBranch = (contact: string, supportHours: string, bookingUrl: string | null) => request('provider/branch', {
+    method: 'PATCH', headers: provider, body: JSON.stringify({ contact, supportHours, bookingUrl }),
+  })
+  try {
+    expect((await updateBranch('New contact', 'Daily', null)).ok).toBe(true)
+    expect(await (await request('provider/branch', { headers: provider })).json()).toMatchObject({ contact: 'New contact', supportHours: 'Daily' })
+    expect((await updateStatus(false)).ok).toBe(true)
+    expect((await request('provider/branch', { headers: provider })).status).toBe(401)
+  } finally {
+    await updateStatus(true)
+    await updateBranch(original.contact, original.supportHours, original.bookingUrl ?? null)
+  }
+})
+
 test('mock tourist reservations include their provider contact details', async () => {
   const app = createApp()
   app.use(eventHandler(event => mockApi(event, getRequestURL(event).pathname.slice(1))))

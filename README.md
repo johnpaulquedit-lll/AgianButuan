@@ -57,6 +57,10 @@ Open `http://127.0.0.1:3001`. The frontend `.env` defaults to `NUXT_API_BASE=htt
 
 Sign in as your seeded administrator or create a tourist, provider, or coordinator account. Registration opens email confirmation. The local demo fills in the verification code. Providers and coordinators can view their applications in **My profile** while waiting for administrative approval. Sign out and back in after approval to refresh access.
 
+Provider registration uses the branch name as the account name and fixes the branch location to City of Butuan, Agusan del Norte, Caraga. Select a barangay and optionally enter a street or landmark.
+
+In the hosted-backend workspace, providers can update branch contact details, support hours and booking URL. Administrators can manage account access and publish agreement revisions. Applicants can withdraw pending applications; tourists can edit unassigned cases, withdraw unpaid cases, and correct or withdraw open disputes. The backend decides whether each action is allowed.
+
 ## Role agreements and booking proof
 
 Signup loads the terms for the selected account type. Changing roles clears the acceptance checkbox. Signed-in members can review their agreement history from **My profile**. Administrators can select a role in **Agreements**, review its terms, and publish a revised version for that role.
