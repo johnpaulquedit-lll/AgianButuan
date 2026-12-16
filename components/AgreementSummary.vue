@@ -8,11 +8,12 @@ const loading = ref(true)
 let request = 0
 async function load() {
   const current = ++request
+  const selectedRole = role.value
   agreement.value = undefined
   loading.value = true
   try {
-    const selected = await api<MemberAgreement>(currentAgreementPath(role.value))
-    if (current === request) agreement.value = selected
+    const selected = await api<MemberAgreement>(currentAgreementPath(selectedRole))
+    if (current === request && selected?.role === selectedRole) agreement.value = selected
   } catch {
     if (current === request) agreement.value = undefined
   } finally {

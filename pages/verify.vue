@@ -7,6 +7,8 @@ definePageMeta({ layout: 'legacy-public' })
 const route = useRoute()
 const signupVerification = useSignupVerification()
 const code = ref('')
+const showResend = ref(false)
+const resendPassword = ref('')
 const demo = ref<boolean>()
 const busy = ref<'verify' | 'resend'>()
 const error = ref('')
@@ -27,7 +29,7 @@ onMounted(async () => {
     await navigateTo({ path: '/register', query: authQuery(route.query) }, { replace: true })
     return
   }
-  if (signup.value.verificationToken || signup.value.demoResendProof) {
+  if (signup.value.verificationToken) {
     const health = await api<{ demoMode: boolean }>('/health').catch(() => undefined)
     demo.value = health?.demoMode === true
   } else demo.value = false
@@ -57,24 +59,29 @@ async function verify() {
 async function resend() {
   const registration = signup.value
   if (!registration || busy.value || demo.value === undefined) return
-  const proof = demo.value ? registration.demoResendProof : undefined
+  const password = resendPassword.value
   busy.value = 'resend'
   error.value = status.value = ''
   try {
-    const result = await api<{ demoVerificationToken?: string }>('/auth/resend', { method: 'POST', body: {
-      email: registration.email, ...(proof ? { demoResendProof: proof } : {}),
+    const result = await api<{ delivered: boolean; demoVerificationToken?: string }>('/auth/resend', { method: 'POST', body: {
+      email: registration.email, password,
     } })
     if (signupVerification.pending.value !== registration) return
     code.value = ''
     signupVerification.save({
       ...registration,
-      deliveryFailed: false,
-      ...(demo.value && result.demoVerificationToken ? { verificationToken: result.demoVerificationToken } : {}),
+      deliveryFailed: !result.delivered && !result.demoVerificationToken,
+      verificationToken: demo.value ? result.demoVerificationToken : undefined,
     })
-    status.value = localCode.value ? 'A new verification code was generated for local testing.' : 'If your account needs verification, check your email for a new code.'
+    if (localCode.value) status.value = 'A new verification code was generated for local testing.'
+    else if (result.delivered) status.value = 'Check your email for the new verification code.'
+    showResend.value = false
   } catch (problem) {
     error.value = (problem as Error).message || 'Could not resend the verification code.'
-  } finally { busy.value = undefined }
+  } finally {
+    resendPassword.value = ''
+    busy.value = undefined
+  }
 }
 </script>
 
@@ -88,7 +95,7 @@ async function resend() {
 
       <div v-if="!localCode" class="field">
         <label for="verification-code">Verification code</label>
-        <input id="verification-code" v-model="code" class="form-input" autocomplete="one-time-code" autocapitalize="off" spellcheck="false" :readonly="!!busy" required>
+        <input id="verification-code" v-model="code" class="form-input" autocomplete="one-time-code" autocapitalize="off" spellcheck="false" maxlength="64" :readonly="!!busy" required>
       </div>
       <p v-else class="form-footer">The local test code is ready.</p>
 
@@ -100,8 +107,16 @@ async function resend() {
         {{ busy === 'verify' ? 'Verifying…' : localCode ? 'Simulate email verification' : 'Verify email' }}
       </button>
     </form>
-    <form class="form-footer" @submit.prevent="resend">
-      <button class="work-link" type="submit" :disabled="!!busy || demo === undefined">{{ busy === 'resend' ? 'Sending…' : 'Resend verification email' }}</button>
+    <div v-if="!showResend" class="form-footer">
+      <button class="work-link" type="button" :disabled="!!busy || demo === undefined" @click="showResend = true">Resend verification email</button>
+    </div>
+    <form v-else class="form-content" @submit.prevent="resend">
+      <div class="field">
+        <label for="resend-password">Account password</label>
+        <input id="resend-password" v-model="resendPassword" class="form-input" type="password" autocomplete="current-password"
+          minlength="12" maxlength="128" :readonly="!!busy" required>
+      </div>
+      <button class="work-link" type="submit" :disabled="!!busy || demo === undefined">{{ busy === 'resend' ? 'Sending…' : 'Send a new code' }}</button>
     </form>
   </AuthShell>
 </template>

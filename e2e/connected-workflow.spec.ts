@@ -29,9 +29,11 @@ async function prepare(page: Page, role?: string) {
       return route.fulfill({ json: { accessToken: 'workspace-token' } })
     }
     if (path === '/auth/me') return route.fulfill({ json: user })
-    if (path === '/users/me/profile' && method === 'PATCH') {
-      user = { ...user, ...request.postDataJSON() }
-      return route.fulfill({ json: user })
+    if (path === '/users/me' && method === 'PATCH') {
+      const { name } = request.postDataJSON()
+      expect(request.postDataJSON()).toEqual({ name })
+      user = { ...user, name }
+      return route.fulfill({ json: { id: user.id, name } })
     }
     if (path === '/health') return route.fulfill({ json: { demoMode: true, paymentMode: 'simulated' } })
     if (path === '/providers') return route.fulfill({ json: [provider] })
@@ -217,7 +219,7 @@ for (const [role, route, portal, heading, links] of [
     await expect(profile.getByLabel('Full name')).toHaveValue(account.name)
     if (role === 'TOURIST') {
       await profile.getByLabel('Full name').fill('Mia Garcia Santos')
-      await profile.getByLabel('Phone number').fill('09000000000')
+      await expect(profile.getByLabel('Phone number')).toHaveCount(0)
       await profile.getByRole('button', { name: 'Save profile' }).click()
       await expect(profile.getByRole('status')).toHaveText('Profile settings saved.')
       await expect(profile.getByRole('region', { name: 'Profile picture' }).getByText('Mia Garcia Santos')).toBeVisible()
@@ -292,6 +294,50 @@ test('the profile picture editor keeps the selection when saving fails', async (
   await expect(edit).toBeFocused()
 })
 
+test('the workspace displays and updates backend notifications', async ({ page }) => {
+  await prepare(page, 'TOURIST')
+  const notice = {
+    id: '680ebc17-4036-4b80-93a8-2be522b6ab85', message: 'Your reservation was verified.',
+    createdAt: '2026-12-16T20:00:00Z', readAt: null as string | null,
+  }
+  let dismissed = false
+  await page.route(url => url.pathname.startsWith('/api/ag/notifications'), route => {
+    const request = route.request()
+    const path = new URL(request.url()).pathname.slice('/api/ag'.length)
+    expect(request.headers().authorization).toBe('Bearer workspace-token')
+    if (path === '/notifications/unread-count') return route.fulfill({ json: { unreadCount: notice.readAt || dismissed ? 0 : 1 } })
+    if (path === '/notifications') return route.fulfill({ json: dismissed ? [] : [notice] })
+    if (path === `/notifications/${notice.id}/read` && request.method() === 'PATCH') {
+      notice.readAt = '2026-12-16T20:01:00Z'
+      return route.fulfill({ json: notice })
+    }
+    expect(path).toBe(`/notifications/${notice.id}`)
+    expect(request.method()).toBe('DELETE')
+    dismissed = true
+    return route.fulfill({ json: { id: notice.id, dismissed } })
+  })
+  await page.goto('/workspace/overview')
+  await page.getByRole('button', { name: 'Notifications, 1 unread' }).click()
+  const inbox = page.getByRole('region', { name: 'Notifications' })
+  await expect(inbox.getByText(notice.message)).toBeVisible()
+  await inbox.getByRole('button', { name: 'Mark as read' }).click()
+  await expect(page.getByRole('button', { name: 'Notifications', exact: true })).toBeVisible()
+  await inbox.getByRole('button', { name: 'Dismiss' }).click()
+  await expect(inbox.getByText('You have no notifications.')).toBeVisible()
+})
+
+test('the administrator sees the backend agreement version for the selected role', async ({ page }) => {
+  await prepare(page, 'ADMIN')
+  await page.route(url => url.pathname === '/api/ag/agreements/current', route => {
+    const role = new URL(route.request().url()).searchParams.get('role')
+    return route.fulfill({ json: { role, version: `agianbutuan-${role?.toLowerCase()}-v1`, terms: { Privacy: 'Keep case evidence private.' } } })
+  })
+  await page.goto('/workspace/agreements')
+  await expect(page.getByText('Version agianbutuan-tourist-v1')).toBeVisible()
+  await page.getByLabel('Agreement role').selectOption('COORDINATOR')
+  await expect(page.getByText('Version agianbutuan-coordinator-v1')).toBeVisible()
+})
+
 test('a tourist can assign an existing case and message its coordinator', async ({ page }) => {
   await prepare(page, 'TOURIST')
   const coordinator = { id: 'coordinator-test', name: 'Jules Reyes' }
@@ -344,9 +390,7 @@ for (const role of ['COORDINATOR', 'PROVIDER'] as const) {
       report: { type: 'FLAT_TIRE' }, items: [item], payment: { amountCents: 5000, commissionCents: 500, earningsCents: 4500, coordinatorId: account.id },
     }
     const message = { id: 'provider-thread-message', senderId: account.id, body: 'The request is being reviewed.', createdAt: '2026-12-16T20:05:00Z' }
-    const recipient = role === 'COORDINATOR'
-      ? { name: 'Leah Cruz', photo: `data:image/png;base64,${profilePicture.toString('base64')}` }
-      : { name: 'Jules Reyes', photo: null }
+    const recipientName = role === 'COORDINATOR' ? provider.name : 'Booking coordinator'
     let sends = 0
     await page.route('**/api/ag/**', route => {
       const path = new URL(route.request().url()).pathname.slice('/api/ag'.length)
@@ -355,7 +399,7 @@ for (const role of ['COORDINATOR', 'PROVIDER'] as const) {
         coordinatorId: account.id, commissionCents: 450, earningsCents: 4050, refundedCents: 500,
       } } })
       if (path === '/provider/requests') return route.fulfill({ json: [{ ...item, case: { report: entry.report } }] })
-      if (path === `/items/${requestItemId}/messages/recipient`) return route.fulfill({ json: recipient })
+      expect(path).not.toContain('/messages/recipient')
       if (path === `/items/${requestItemId}/messages`) {
         if (route.request().method() === 'POST') {
           expect(route.request().postDataJSON()).toEqual({ text: message.body })
@@ -399,14 +443,7 @@ for (const role of ['COORDINATOR', 'PROVIDER'] as const) {
     }
     const messageButton = page.getByRole('button', { name: role === 'COORDINATOR' ? 'Message provider' : 'Message coordinator', exact: true })
     const messageAction = page.locator('.message-action').filter({ has: messageButton })
-    await expect(messageAction.getByText(recipient.name, { exact: true })).toBeVisible()
-    if (recipient.photo) {
-      const avatar = messageAction.locator('img')
-      await expect(avatar).toHaveAttribute('src', recipient.photo)
-      await expect(avatar).toHaveJSProperty('naturalWidth', 1)
-    } else {
-      await expect(messageAction.getByText('JR', { exact: true })).toBeVisible()
-    }
+    await expect(messageAction.getByText(recipientName, { exact: true })).toBeVisible()
     await messageButton.click()
     await expect(page).toHaveURL(new RegExp(`/workspace/messages\\?thread=item-${requestItemId}`))
     await page.getByRole('textbox', { name: 'Message', exact: true }).fill(message.body)
@@ -507,7 +544,7 @@ test('sign-in returns to an already requested Figma workspace screen', async ({ 
   const submit = page.getByRole('button', { name: 'Sign in', exact: true })
   await password.fill('incorrect-test-password')
   await submit.click()
-  await expect(page.getByRole('alert')).toHaveText('Sign-in failed. Check your email and password.')
+  await expect(page.getByRole('alert')).toHaveText('Sign-in failed. Check your email and password and confirm your email is verified.')
   await expect(page.getByRole('link', { name: 'Finish email confirmation' })).toHaveCount(0)
   await expect(page).toHaveURL(/\/login\?next=/)
 
@@ -515,6 +552,31 @@ test('sign-in returns to an already requested Figma workspace screen', async ({ 
   await submit.click()
   await expect(page.getByRole('heading', { name: 'Report road disruption' })).toBeVisible()
   await expect(page).toHaveURL(/\/workspace\/road-disruptions$/)
+})
+
+test('tourists can register using a booking reference or a receipt', async ({ page }) => {
+  await prepare(page, 'TOURIST')
+  const submissions: Record<string, unknown>[] = []
+  await page.route('**/api/ag/bookings', async route => {
+    if (route.request().method() !== 'POST') return route.fallback()
+    submissions.push(route.request().postDataJSON())
+    return route.fulfill({ json: { ...booking, status: 'PENDING' } })
+  })
+  await page.goto('/workspace/register-reservation')
+  await page.getByLabel('Booked service').fill('Riverside table reservation')
+  await page.getByLabel('Booking reference (optional)').fill('CONFIRM-123')
+  await page.getByRole('button', { name: 'Submit for verification' }).click()
+  await expect(page).toHaveURL(/\/workspace\/my-bookings$/)
+  expect(submissions[0]).toMatchObject({ reference: 'CONFIRM-123', channel: 'Direct website', serviceName: booking.serviceName })
+  expect(submissions[0]).not.toHaveProperty('proof')
+
+  await page.getByRole('button', { name: 'Register existing reservation', exact: true }).click()
+  await page.getByLabel('Booked service').fill('Riverside table reservation')
+  await page.getByLabel('Upload receipt (optional)').setInputFiles({ name: 'receipt.png', mimeType: 'image/png', buffer: profilePicture })
+  await page.getByRole('button', { name: 'Submit for verification' }).click()
+  await expect(page).toHaveURL(/\/workspace\/my-bookings$/)
+  expect(submissions[1]).toMatchObject({ attachments: [{ name: 'receipt.png', mimeType: 'image/png', base64: profilePicture.toString('base64') }] })
+  expect(submissions[1]).not.toHaveProperty('receipt')
 })
 
 test('tourists can edit pending bookings until the provider verifies them', async ({ page }) => {
@@ -539,8 +601,8 @@ test('tourists can edit pending bookings until the provider verifies them', asyn
         return route.fulfill({ status: 409, json: { message: 'Only pending bookings without case history can be edited.' } })
       }
       const changes = request.postDataJSON()
-      expect(changes).toEqual({ providerId: provider.id, serviceId: service.id, holder: 'Mia Garcia Santos',
-        reference: '', proof: 'confirmation.pdf', startsAt: pending.startsAt })
+      expect(changes).toEqual({ providerId: provider.id, serviceId: service.id, serviceName: service.name, holder: 'Mia Garcia Santos',
+        reference: null, proof: 'confirmation.pdf', startsAt: pending.startsAt })
       await waitForSave
       pending = { ...pending, ...changes, reference: null }
       return route.fulfill({ json: pending })
@@ -552,7 +614,10 @@ test('tourists can edit pending bookings until the provider verifies them', asyn
   const pendingCard = page.getByRole('article').filter({ hasText: booking.serviceName })
   await pendingCard.getByRole('button', { name: 'Edit booking' }).click()
   const editor = page.getByRole('dialog', { name: 'Edit booking' })
-  await expect(editor.getByRole('combobox', { name: 'Booked service' })).toHaveValue(service.id)
+  const bookedService = editor.getByRole('combobox', { name: 'Booked service' })
+  await expect(bookedService).toHaveValue('')
+  await expect(editor.getByLabel('Service name', { exact: true })).toHaveValue(booking.serviceName)
+  await bookedService.selectOption(service.id)
   await expect(editor.getByLabel('Booking reference', { exact: true })).toHaveValue('')
   await expect(editor.getByLabel('Proof reference', { exact: true })).toHaveValue('confirmation.pdf')
   await expect(editor.locator('input[type="time"]')).toHaveValue('11:00')
@@ -672,32 +737,31 @@ test('tourists can correct a saved disruption and carry its evidence into the ca
   await prepare(page, 'TOURIST')
   const original = { id: reportId, type: 'ENGINE_FAILURE', occurredAt: '2026-12-15T21:58:24Z',
     location: 'Original landmark', impact: 'Original impact', evidence: 'Dispatcher reference', affectedBookings: [{ bookingId: booking.id }] }
-  const correctedId = '38ffaac7-0393-4305-979f-8e6f2892edee'
-  let corrected: typeof original | undefined
+  let saved = original
   const photo = { id: 'photo', fileName: 'road.png', mimeType: 'image/png', body: profilePicture }
   const pdf = { id: 'pdf', fileName: 'notice.pdf', mimeType: 'application/pdf', body: Buffer.from('%PDF-1.4\nnotice') }
-  const correctedFiles: typeof photo[] = []
+  const savedFiles = [photo]
   let corrections = 0
   let pdfAttempts = 0
   await page.route('**/api/ag/**', route => {
     const request = route.request()
     const path = new URL(request.url()).pathname.slice('/api/ag'.length)
     if (path === '/disruptions') {
-      if (request.method() === 'GET') return route.fulfill({ json: corrected ? [corrected, original] : [original] })
+      expect(request.method()).toBe('GET')
+      return route.fulfill({ json: [saved] })
+    }
+    if (path === `/disruptions/${original.id}` && request.method() === 'PATCH') {
       const data = request.postDataJSON()
       corrections++
-      expect(data).toEqual({ type: original.type, occurredAt: original.occurredAt, location: 'Corrected landmark', impact: 'Revised arrival estimate',
-        evidence: original.evidence, bookingIds: [booking.id], image: { name: photo.fileName, mimeType: photo.mimeType, base64: photo.body.toString('base64') } })
-      corrected = { ...original, ...data, id: correctedId }
-      correctedFiles.push(photo)
-      return route.fulfill({ json: corrected })
+      expect(data).toEqual({ type: original.type, occurredAt: original.occurredAt, location: 'Corrected landmark', impact: 'Revised arrival estimate' })
+      saved = { ...original, ...data }
+      return route.fulfill({ json: saved })
     }
-    if (path === `/disruptions/${original.id}/files`) return route.fulfill({ json: [photo, pdf] })
-    if (path === `/disruptions/${correctedId}/files` && request.method() === 'GET') return route.fulfill({ json: correctedFiles })
-    if (path === `/disruptions/${correctedId}/files` && request.method() === 'POST') {
+    if (path === `/disruptions/${original.id}/files` && request.method() === 'GET') return route.fulfill({ json: savedFiles })
+    if (path === `/disruptions/${original.id}/files` && request.method() === 'POST') {
       expect(request.postDataJSON()).toEqual({ name: pdf.fileName, mimeType: pdf.mimeType, base64: pdf.body.toString('base64') })
       if (++pdfAttempts === 1) return route.fulfill({ status: 503, json: { message: 'Evidence upload unavailable.' } })
-      correctedFiles.push(pdf)
+      savedFiles.push(pdf)
       return route.fulfill({ json: pdf })
     }
     const file = [photo, pdf].find(entry => path.endsWith(`/files/${entry.id}`))
@@ -717,6 +781,7 @@ test('tourists can correct a saved disruption and carry its evidence into the ca
   await page.getByRole('button', { name: 'Edit details' }).click()
   await page.getByLabel('Road or nearby landmark').fill('Corrected landmark')
   await page.getByLabel('How does this affect your arrival?').fill('Revised arrival estimate')
+  await page.getByLabel('Add evidence (optional)').setInputFiles({ name: pdf.fileName, mimeType: pdf.mimeType, buffer: pdf.body })
   await page.getByRole('button', { name: 'Save corrections and select bookings' }).click()
   await expect(page.getByText(/Retry or remove the files that did not upload/)).toBeVisible()
   await expect(page).toHaveURL(/\/workspace\/road-disruptions$/)
@@ -734,7 +799,7 @@ test('tourists can correct a saved disruption and carry its evidence into the ca
   await expect(page.getByLabel('Road or nearby landmark')).toHaveValue('Corrected landmark')
 })
 
-test('saving the report opens booking selection, then creates and assigns the case', async ({ page, context }) => {
+test('saving the report opens booking selection and leaves assignment as a separate action', async ({ page, context }) => {
   const api = await prepare(page, 'TOURIST')
   let verified = false
   await page.route('**/api/ag/bookings', route => route.fulfill({ json: [{ ...booking, status: verified ? 'VERIFIED' : 'PENDING' }] }))
@@ -776,6 +841,8 @@ test('saving the report opens booking selection, then creates and assigns the ca
   await page.getByRole('button', { name: 'Create coordination case', exact: true }).click()
   await expect(page.getByRole('heading', { name: 'Coordination cases', exact: true })).toBeVisible()
   await expect(page.getByRole('img', { name: 'Preview of replacement.png' })).toBeVisible()
+  expect(api.assigned()).toBe(false)
+  await page.getByRole('button', { name: 'Assign coordinator', exact: true }).click()
   await expect(page.getByText('Jules Reyes', { exact: true }).first()).toBeVisible()
   expect(api.assigned()).toBe(true)
   expect(api.items()).toEqual([{ bookingId: booking.id, action: 'LATE_ARRIVAL', instructions: expect.stringContaining('Preferences: After 5 PM') }])
@@ -785,7 +852,6 @@ test('a tourist sees the exact provider offer only after the coordinator present
   await page.addInitScript(() => sessionStorage.setItem('agianbutuan-token', 'workspace-token'))
   const offerId = '58f9f73d-d187-4e83-b0a8-593df24ab575'
   const coordinatorId = 'coordinator-test'
-  const coordinatorPhoto = `data:image/png;base64,${profilePicture.toString('base64')}`
   let presented = false
   const saved = { id: caseId, tourist: { name: account.name }, coordinatorId, coordinator: { name: 'Jules Reyes' },
     status: 'IN_PROGRESS', authorizedAt: '2026-12-15T00:00:00Z', payment: { amountCents: 5000 },
@@ -801,7 +867,7 @@ test('a tourist sees the exact provider offer only after the coordinator present
     if (path === '/bookings') return route.fulfill({ json: [booking] })
     if (path === '/cases') return route.fulfill({ json: [saved] })
     if (path === '/cases/' + caseId || path === '/cases/' + caseId + '/history') return route.fulfill({ json: saved })
-    if (path === `/cases/${caseId}/messages/recipient`) return route.fulfill({ json: { name: 'Jules Reyes', photo: coordinatorPhoto } })
+    expect(path).not.toContain('/messages/recipient')
     if (path === '/cases/' + caseId + '/messages') return route.fulfill({ json: presented ? [{
       id: 'presentation-event', senderId: coordinatorId, createdAt: '2026-12-15T00:00:00Z',
       body: 'Offer presented to tourist (AgianButuan reference: ' + offerId + ')',
@@ -812,8 +878,7 @@ test('a tourist sees the exact provider offer only after the coordinator present
   await expect(page.getByRole('heading', { name: 'Booking outcomes' })).toBeVisible()
   const messageAction = page.locator('.message-action').filter({ has: page.getByRole('button', { name: 'Message coordinator', exact: true }) })
   await expect(messageAction.getByText('Jules Reyes', { exact: true })).toBeVisible()
-  await expect(messageAction.locator('img')).toHaveAttribute('src', coordinatorPhoto)
-  await expect(messageAction.locator('img')).toHaveJSProperty('naturalWidth', 1)
+  await expect(messageAction.locator('.portal-avatar')).toHaveText('JR')
   await expect(page.getByRole('button', { name: 'Accept offer', exact: true })).toHaveCount(0)
   presented = true
   await page.reload()
@@ -824,6 +889,7 @@ test('a tourist sees the exact provider offer only after the coordinator present
 
 test('registration combines name fields and hands off to the shared verification layout', async ({ page }) => {
   const verificationToken = 'a'.repeat(64)
+  const renewedToken = 'b'.repeat(64)
   let verified = false
   await page.route('**/api/ag/**', route => {
     const request = route.request()
@@ -834,8 +900,12 @@ test('registration combines name fields and hands off to the shared verification
       expect(request.postDataJSON()).toEqual({ name: account.name, role: 'TOURIST', email: account.email, password: 'classroom-test-password', acceptedAgreementVersion: 'v1.2' })
       return route.fulfill({ json: { delivered: false, demoVerificationToken: verificationToken } })
     }
+    if (path === '/auth/resend') {
+      expect(request.postDataJSON()).toEqual({ email: account.email, password: 'classroom-test-password' })
+      return route.fulfill({ json: { delivered: false, demoVerificationToken: renewedToken } })
+    }
     if (path === '/auth/verify') {
-      expect(request.postDataJSON()).toEqual({ email: account.email, token: verificationToken })
+      expect(request.postDataJSON()).toEqual({ email: account.email, token: renewedToken })
       verified = true
       return route.fulfill({ json: account })
     }
@@ -877,6 +947,10 @@ test('registration combines name fields and hands off to the shared verification
   await page.reload()
   await expect(page.getByRole('button', { name: 'Simulate email verification' })).toBeVisible()
   await expect(page.getByLabel('Verification code')).toHaveCount(0)
+  await page.getByRole('button', { name: 'Resend verification email' }).click()
+  await page.getByLabel('Account password').fill('classroom-test-password')
+  await page.getByRole('button', { name: 'Send a new code' }).click()
+  await expect(page.getByText('A new verification code was generated for local testing.')).toBeVisible()
   await page.getByRole('button', { name: 'Simulate email verification' }).click()
   await expect(page).toHaveURL(/\/login\?/)
   await expect(page.getByLabel('Email address', { exact: true })).toHaveValue(account.email)
@@ -920,6 +994,8 @@ test('professional registration submits only the images kept by the applicant', 
   await city.selectOption({ label: 'City of Butuan' })
   await barangay.selectOption('Doongan')
   await page.getByLabel('Contact', { exact: true }).fill('branch@example.test')
+  await page.getByLabel('Support hours', { exact: true }).fill('Monday to Saturday, 8 AM to 5 PM')
+  await page.getByLabel('Booking policy', { exact: true }).fill('Rescheduling depends on availability.')
   await page.getByLabel('Application background').fill('Local hosting experience')
   const largeImage = Buffer.from(await page.evaluate(() => {
     const canvas = document.createElement('canvas')
@@ -956,7 +1032,10 @@ test('professional registration submits only the images kept by the applicant', 
   await expect(page.getByLabel('Verification code')).toBeVisible()
   expect(submission).toMatchObject({
     name: account.name, role: 'PROVIDER', applicationNote: 'Local hosting experience',
-    branch: { barangay: 'Doongan', address: 'Doongan, City of Butuan, Region XIII (Caraga)', category: 'ACCOMMODATION' },
+    branch: {
+      barangay: 'Doongan', address: 'Doongan, City of Butuan, Region XIII (Caraga)', category: 'ACCOMMODATION',
+      supportHours: 'Monday to Saturday, 8 AM to 5 PM', policy: 'Rescheduling depends on availability.',
+    },
   })
   const images = submission?.attachmentRefs as string[]
   expect(images).toHaveLength(1)

@@ -13,7 +13,7 @@ const signupVerification = useSignupVerification()
 const pendingSignup = signupVerification.pending
 const handoff = computed(() => authQuery(route.query))
 const form = reactive({ lastName: '', firstName: '', email: '', password: '', role: 'TOURIST' as MemberRole, applicationNote: '' })
-const branch = reactive({ name: '', barangay: '', address: '', contact: '', category: 'ACCOMMODATION' })
+const branch = reactive({ name: '', barangay: '', address: '', contact: '', supportHours: '', policy: '', category: 'ACCOMMODATION' })
 const agreed = ref(false)
 const terms = ref<MemberAgreement>()
 const loadingTerms = ref(true)
@@ -36,7 +36,7 @@ let nextAttachmentId = 0
 const categories = ['ACCOMMODATION', 'FOOD_AND_DINING', 'TOURS_AND_ACTIVITIES', 'TRANSPORTATION_AND_RENTALS']
 const canContinue = computed(() => {
   if (preparingImages.value || !form.applicationNote.trim()) return false
-  if (form.role === 'PROVIDER') return [branch.name, branch.barangay, branch.address, branch.contact].every(value => value.trim().length > 0)
+  if (form.role === 'PROVIDER') return Object.values(branch).every(value => value.trim().length > 0)
   return questions.value.length > 0 && questions.value.every((question, index) =>
     Number.isInteger(answers[index]) && answers[index]! >= 0 && answers[index]! < question.choices.length)
 })
@@ -129,7 +129,7 @@ async function submit() {
   busy.value = true
   try {
     const email = form.email.trim().toLowerCase()
-    const result = await api<{ delivered: boolean; demoVerificationToken?: string; demoResendProof?: string }>('/auth/register', { method: 'POST', body: {
+    const result = await api<{ delivered: boolean; demoVerificationToken?: string }>('/auth/register', { method: 'POST', body: {
       name, email, password: form.password, role: form.role, acceptedAgreementVersion: terms.value.version,
       ...(form.role !== 'TOURIST' ? {
         applicationNote: form.applicationNote,
@@ -142,7 +142,6 @@ async function submit() {
       email,
       deliveryFailed: !result.delivered && !result.demoVerificationToken,
       verificationToken: result.demoVerificationToken,
-      demoResendProof: result.demoResendProof,
     })
     await navigateTo({ path: '/verify', query: { email, ...handoff.value } })
   } catch (problem) {
@@ -189,10 +188,18 @@ async function backToProfessionalDetails() {
             <label :for="'branch-' + key">{{ key === 'name' ? 'Branch name' : label(key) }}</label>
             <input :id="'branch-' + key" v-model="branch[key]" class="form-input" maxlength="200" required>
           </div>
-          <LocationField v-model="branch.address" v-model:barangay="branch.barangay" label="Branch location" placeholder="Address" class="branch-full" initial-mode="select" separate-barangay required />
+          <LocationField v-model="branch.address" v-model:barangay="branch.barangay" label="Branch location" placeholder="Address" class="branch-full" initial-mode="select" :max-length="200" separate-barangay required />
           <div class="field branch-full branch-category">
             <label for="category">Category</label>
             <select id="category" v-model="branch.category" class="form-input"><option v-for="category in categories" :key="category" :value="category">{{ label(category) }}</option></select>
+          </div>
+          <div class="field branch-full">
+            <label for="support-hours">Support hours</label>
+            <input id="support-hours" v-model="branch.supportHours" class="form-input" maxlength="200" required>
+          </div>
+          <div class="field branch-full">
+            <label for="booking-policy">Booking policy</label>
+            <textarea id="booking-policy" v-model="branch.policy" class="form-input" rows="3" maxlength="3000" required />
           </div>
         </div>
         <template v-else>
@@ -231,11 +238,11 @@ async function backToProfessionalDetails() {
           <div class="field"><label for="last-name">Last Name</label><input id="last-name" v-model="form.lastName" class="form-input" autocomplete="family-name" maxlength="200" required></div>
           <div class="field"><label for="first-name">First Name</label><input id="first-name" v-model="form.firstName" class="form-input" autocomplete="given-name" maxlength="200" required></div>
         </div>
-        <div class="field"><label for="email">Email address</label><input id="email" v-model="form.email" class="form-input" type="email" autocomplete="email" required></div>
+        <div class="field"><label for="email">Email address</label><input id="email" v-model="form.email" class="form-input" type="email" autocomplete="email" maxlength="254" required></div>
         <div class="field">
           <label for="password">Password</label>
           <div class="password-field">
-            <input id="password" v-model="form.password" class="form-input" :type="showPassword ? 'text' : 'password'" autocomplete="new-password" minlength="12" required>
+            <input id="password" v-model="form.password" class="form-input" :type="showPassword ? 'text' : 'password'" autocomplete="new-password" minlength="12" maxlength="128" required>
             <button type="button" :aria-label="showPassword ? 'Hide password' : 'Show password'" aria-controls="password" @click="showPassword = !showPassword">
               <Eye v-if="showPassword" :size="19" aria-hidden="true" />
               <EyeOff v-else :size="19" aria-hidden="true" />

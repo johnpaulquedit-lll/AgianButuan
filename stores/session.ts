@@ -86,10 +86,10 @@ export const useSessionStore = defineStore('session', () => {
     }
   }
 
-  async function updateProfile(details: { name: string; phone: string; location: string; bio: string }) {
+  async function updateProfile(name: string) {
     const current = token.value
-    const updated = await request<User>('/users/me/profile', { method: 'PATCH', body: details })
-    if (current && current === token.value) user.value = updated
+    const updated = await request<Partial<User>>('/users/me', { method: 'PATCH', body: { name } })
+    if (current && current === token.value && user.value) user.value = { ...user.value, ...updated }
   }
 
   return { ready, restoreError, token, user, restore, refresh, signIn, clear, request, updateProfile }

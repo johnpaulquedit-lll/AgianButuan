@@ -46,7 +46,7 @@ async function submit() {
     await navigateTo(destination(), { replace: true })
   } catch (problem) {
     error.value = (problem as { status?: number }).status === 401
-      ? 'Sign-in failed. Check your email and password.'
+      ? 'Sign-in failed. Check your email and password and confirm your email is verified.'
       : 'Sign-in is unavailable right now. Try again in a moment.'
   } finally {
     busy.value = false
@@ -66,6 +66,7 @@ async function submit() {
           autocomplete="email"
           :readonly="!formReady"
           type="email"
+          maxlength="254"
           placeholder="Enter your email address"
           required
         >
@@ -81,6 +82,7 @@ async function submit() {
             autocomplete="current-password"
             :readonly="!formReady"
             :type="showPassword ? 'text' : 'password'"
+            maxlength="128"
             placeholder="Enter your password"
             required
           >

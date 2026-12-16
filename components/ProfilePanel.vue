@@ -8,7 +8,7 @@ const props = defineProps<{ actions: Action[] }>()
 const emit = defineEmits<{ open: [action: Action] }>()
 const session = useSessionStore()
 const user = computed(() => session.user!)
-const form = reactive({ name: '', email: '', phone: '', location: '', bio: '' })
+const form = reactive({ name: '', email: '' })
 const password = reactive({ current: '', next: '', confirm: '' })
 const file = ref<File>()
 const fileInput = ref<HTMLInputElement>()
@@ -27,7 +27,7 @@ const initials = computed(() => user.value.name.trim().split(/\s+/).slice(0, 2).
 
 watch(user, value => {
   if (!value) return
-  Object.assign(form, { name: value.name, email: value.email, phone: value.phone ?? '', location: value.location ?? '', bio: value.bio ?? '' })
+  Object.assign(form, { name: value.name, email: value.email })
 }, { immediate: true })
 
 async function loadDetails() {
@@ -54,8 +54,7 @@ async function saveProfile() {
   if (busy.value) return
   busy.value = true; error.value = status.value = ''
   try {
-    const payload = { name: form.name, phone: form.phone, location: form.location, bio: form.bio }
-    await session.updateProfile(payload)
+    await session.updateProfile(form.name.trim())
     status.value = 'Your profile has been updated.'
     if (file.value) {
       try {
@@ -120,11 +119,8 @@ function formatDate(value?: string | null) { return value ? new Date(value).toLo
       <section class="work-panel profile-card">
         <header class="mb-3 flex items-center gap-2"><UserRound :size="18" class="text-[#236781]"/><h2 class="work-section-title">Personal information</h2></header>
         <form class="grid gap-3" @submit.prevent="saveProfile">
-          <label class="workspace-field">Full name<input v-model="form.name" autocomplete="name" required></label>
+          <label class="workspace-field">Full name<input v-model="form.name" autocomplete="name" maxlength="200" required></label>
           <label class="workspace-field">Email address<input :value="form.email" type="email" autocomplete="email" readonly><span class="text-xs text-slate-500">Email changes require a separate verification process.</span></label>
-          <label class="workspace-field">Phone number<input v-model="form.phone" autocomplete="tel" placeholder="+63 9xx xxx xxxx"></label>
-          <label class="workspace-field">Location<input v-model="form.location" placeholder="City or municipality"></label>
-          <label class="workspace-field">About me<textarea v-model="form.bio" rows="3" placeholder="A short introduction"></textarea></label>
           <label class="workspace-field">Profile picture (JPEG, PNG or WebP · max 1 MiB)
             <input id="profile-picture" ref="fileInput" type="file" accept="image/jpeg,image/png,image/webp" @change="file = ($event.target as HTMLInputElement).files?.[0]">
           </label>

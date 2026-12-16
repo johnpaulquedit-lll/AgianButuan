@@ -4,7 +4,7 @@ import type { MemberAgreement } from '~/utils/agreements'
 
 const emit = defineEmits<{ saved: [] }>()
 const session = useSessionStore()
-const form = reactive({ name: '', phone: '', location: '', bio: '' })
+const name = ref('')
 const editing = ref<'personal' | 'payment' | null>(null)
 const busy = ref(false)
 const error = ref('')
@@ -32,20 +32,21 @@ async function openTerms() {
 }
 
 watch(() => session.user, user => {
-  if (user) Object.assign(form, { name: user.name, phone: user.phone ?? '', location: user.location ?? '', bio: user.bio ?? '' })
+  name.value = user?.name ?? ''
 }, { immediate: true })
 
 async function save() {
   const accountToken = session.token
   if (busy.value || !accountToken) return
   error.value = status.value = ''
-  if (!form.name.trim()) {
+  const displayName = name.value.trim()
+  if (!displayName) {
     error.value = 'Enter your full name.'
     return
   }
   busy.value = true
   try {
-    await session.updateProfile({ ...form, name: form.name.trim() })
+    await session.updateProfile(displayName)
     if (accountToken === session.token) {
       status.value = 'Profile settings saved.'
       emit('saved')
@@ -72,11 +73,8 @@ async function save() {
         </div>
         <form v-show="editing === 'personal'" id="portal-profile-editor" class="portal-settings-editor grid gap-4" @submit.prevent="save">
           <fieldset class="portal-settings-fields" :disabled="busy">
-            <label>Full name<input v-model="form.name" class="portal-input" autocomplete="name" maxlength="200" required></label>
+            <label>Full name<input v-model="name" class="portal-input" autocomplete="name" maxlength="200" required></label>
             <label>Email address<input :value="session.user?.email" class="portal-input" type="email" autocomplete="email" readonly></label>
-            <label>Phone number<input v-model="form.phone" class="portal-input" type="tel" autocomplete="tel" maxlength="40"></label>
-            <LocationField v-model="form.location" class="portal-settings-wide" label="Location" :max-length="160" />
-            <label class="portal-settings-wide">About me<textarea v-model="form.bio" class="portal-input" rows="3" maxlength="1000" /></label>
           </fieldset>
           <p v-if="error" class="text-sm text-red-800" role="alert">{{ error }}</p>
           <p v-if="status" class="text-sm text-green-800" role="status">{{ status }}</p>

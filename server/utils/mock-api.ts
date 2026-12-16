@@ -189,6 +189,12 @@ export async function mockApi(event: H3Event, path: string) {
       throw createError({ statusCode: 400, message: 'Enter a valid email address.' })
     }
     const account = accounts.find(entry => entry.email === body.email.trim().toLowerCase())
+    if (typeof body.password === 'string') {
+      if (!account || account.verifiedAt || account.password !== body.password) {
+        throw createError({ statusCode: 401, message: 'Invalid credentials or account already verified.' })
+      }
+      return { delivered: false, demoVerificationToken: demoCode }
+    }
     if (account && !account.verifiedAt && body.demoResendProof &&
         account.demoResendProof === body.demoResendProof && Date.now() - account.verificationIssuedAt >= 60000) {
       account.verificationIssuedAt = Date.now()
@@ -214,13 +220,18 @@ export async function mockApi(event: H3Event, path: string) {
 
   if (key === 'GET auth/me') return publicAccount(actor)
   if (key === 'GET users/me/profile') return publicAccount(actor)
-  if (key === 'PATCH users/me/profile') {
-    const allowed = ['name', 'email', 'phone', 'location', 'bio', 'avatar']
+  if (key === 'PATCH users/me' || key === 'PATCH users/me/profile') {
+    const allowed = key === 'PATCH users/me' ? ['name'] : ['name', 'email', 'phone', 'location', 'bio', 'avatar']
+    if (key === 'PATCH users/me' && (Object.keys(body).length !== 1 || typeof body.name !== 'string' || !body.name.trim() || body.name.trim().length > 200)) {
+      throw createError({ statusCode: 400, message: 'Enter a valid name.' })
+    }
     for (const field of allowed) if (field in body) actor[field] = body[field]
     if (actor.role === 'TOURIST') for (const record of cases) if (record.touristId === actor.id) record.touristName = actor.name
     if (actor.role === 'COORDINATOR') for (const record of cases) if (record.coordinatorId === actor.id) record.coordinatorName = actor.name
     return publicAccount(actor)
   }
+  if (key === 'GET notifications') return []
+  if (key === 'GET notifications/unread-count') return { unreadCount: 0 }
   if (key === 'PATCH users/me/branch-details') {
     if (actor.role !== 'PROVIDER' || !actor.verifiedAt) throw createError({ statusCode: 403, message: 'A verified provider account is required.' })
     if (!actor.branch || actor.branch.representativeId !== actor.id) throw createError({ statusCode: 404, message: 'Branch not found.' })
@@ -381,27 +392,45 @@ export async function mockApi(event: H3Event, path: string) {
     if (actor.role !== 'TOURIST' || actor.approval !== 'APPROVED') throw createError({ statusCode: 403, message: 'An active tourist account is required.' })
     const booking = id ? find(bookings, id) : undefined
     if (booking && booking.touristId !== actor.id) throw createError({ statusCode: 404, message: 'Booking not found.' })
-    if (booking && (booking.status !== 'PENDING' || items.some(item => item.bookingId === id))) throw createError({ statusCode: 409, message: 'Only pending bookings without case history can be edited.' })
-    const branch = providers.find(row => row.id === body.providerId)
+    if (booking && booking.status !== 'PENDING') throw createError({ statusCode: 409, message: 'Only a pending booking can be edited.' })
+    const branch = providers.find(row => row.id === (body.providerId ?? booking?.providerId))
     const representative = branch && accounts.find(row => row.id === branch.representativeId)
-    const service = branch?.services.find((row: Row) => row.id === body.serviceId && !row.archived)
+    const serviceId = body.serviceId === undefined && branch?.id === booking?.providerId ? booking?.serviceId : body.serviceId
+    const service = branch?.services.find((row: Row) => row.id === serviceId && !row.archived)
     if (!branch || !representative || representative.approval !== 'APPROVED' || !representative.verifiedAt || representative.deactivatedAt ||
-        (body.serviceId && !service)) throw createError({ statusCode: 404, message: 'Service not found.' })
-    if (!service && (booking || typeof body.serviceName !== 'string' || !body.serviceName.trim())) throw createError({ statusCode: 400, message: 'Enter a service name or select a listed service.' })
-    if ((body.reference !== undefined && typeof body.reference !== 'string') ||
-        (body.proof !== undefined && typeof body.proof !== 'string')) throw createError({ statusCode: 400, message: 'Enter valid reservation proof.' })
-    const proof = (typeof body.reference === 'string' ? body.reference.trim() : '') ||
-      (typeof body.proof === 'string' ? body.proof.trim() : '')
-    const file = body.receipt ? mockAttachment(body.receipt) : undefined
+        (serviceId && !service)) throw createError({ statusCode: 404, message: 'Service not found.' })
+    const serviceName = service?.name ?? (typeof body.serviceName === 'string' ? body.serviceName.trim() : booking?.serviceName)
+    if (!serviceName) throw createError({ statusCode: 400, message: 'Enter a service name or select a listed service.' })
+    if ((body.reference != null && typeof body.reference !== 'string') ||
+        (body.proof != null && typeof body.proof !== 'string')) throw createError({ statusCode: 400, message: 'Enter valid reservation proof.' })
+    const reference = body.reference === undefined ? booking?.reference ?? null : body.reference?.trim() || null
+    const proof = body.proof === undefined ? booking?.proof ?? '' : body.proof?.trim() || ''
+    const attachments = body.attachments ?? (body.receipt ? [body.receipt] : [])
+    if (!Array.isArray(attachments) || attachments.length > 5) throw createError({ statusCode: 400, message: 'Provide up to five proof files.' })
+    const files = attachments.map(mockAttachment)
     const list = booking ? bookingFiles.get(booking.id) ?? [] : []
-    if (!proof && !file && !list.length) throw createError({ statusCode: 400, message: 'Provide a booking reference or upload a receipt.' })
-    if (file && list.length >= 5) throw createError({ statusCode: 409, message: 'A maximum of five proof files is allowed.' })
-    if (typeof body.holder !== 'string' || !body.holder.trim() || !body.startsAt || Number.isNaN(Date.parse(body.startsAt))) throw createError({ statusCode: 400, message: 'Enter valid reservation details.' })
-    const values = { providerId: branch.id, serviceId: service?.id ?? null, serviceName: service?.name ?? body.serviceName.trim(), holder: body.holder.trim(), reference: body.reference?.trim() || null, proof, startsAt: body.startsAt }
-    const saved = booking ? Object.assign(booking, values) : add(bookings, { ...values, touristId: actor.id, status: 'PENDING', channel: body.channel || 'Direct' })
-    if (file) { add(list, file); bookingFiles.set(saved.id, list) }
+    if (!reference && !proof && !files.length && !list.length) throw createError({ statusCode: 400, message: 'Provide a booking reference, written proof, or at least one proof file.' })
+    if (list.length + files.length > 5) throw createError({ statusCode: 409, message: 'A maximum of five proof files is allowed.' })
+    const holder = body.holder ?? booking?.holder
+    const startsAt = body.startsAt ?? booking?.startsAt
+    if (typeof holder !== 'string' || !holder.trim() || !startsAt || Number.isNaN(Date.parse(startsAt))) throw createError({ statusCode: 400, message: 'Enter valid reservation details.' })
+    const values = { providerId: branch.id, serviceId: service?.id ?? null, serviceName, holder: holder.trim(), reference, proof, startsAt, channel: body.channel ?? booking?.channel ?? 'Direct' }
+    const saved = booking ? Object.assign(booking, values) : add(bookings, { ...values, touristId: actor.id, status: 'PENDING' })
+    for (const file of files) add(list, file)
+    if (files.length) bookingFiles.set(saved.id, list)
     const { name, address, contact, supportHours } = branch
     return { ...saved, provider: { name, address, contact, supportHours } }
+  }
+  if (resource === 'disruptions' && id && !action && method === 'PATCH') {
+    const report = find(reports, id)
+    if (actor.role !== 'TOURIST' || report.touristId !== actor.id) throw createError({ statusCode: 404, message: 'Report not found.' })
+    if (cases.some(record => record.report?.id === id)) throw createError({ statusCode: 409, message: 'Reports linked to a case must be retained. Add a case incident update for corrections.' })
+    const fields = Object.keys(body)
+    if (!fields.length || fields.some(field => !['type', 'occurredAt', 'location', 'impact'].includes(field)) ||
+        (body.occurredAt && (Number.isNaN(Date.parse(body.occurredAt)) || Date.parse(body.occurredAt) > Date.now()))) {
+      throw createError({ statusCode: 400, message: 'Enter valid incident details.' })
+    }
+    return Object.assign(report, body)
   }
   if (key === 'POST disruptions') {
     if (actor.role !== 'TOURIST' || actor.approval !== 'APPROVED' || !actor.verifiedAt || actor.deactivatedAt) throw createError({ statusCode: 403, message: 'An active tourist account is required.' })

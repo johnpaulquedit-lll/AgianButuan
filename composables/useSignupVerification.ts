@@ -2,7 +2,6 @@ type SignupVerification = {
   email: string
   deliveryFailed?: boolean
   verificationToken?: string
-  demoResendProof?: string
 }
 
 const storageKey = 'agianbutuan-registration'
