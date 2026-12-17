@@ -321,9 +321,13 @@ test('the restored landing and sign-in pages use the original wordmark and teal 
   await expect(page.getByRole('button', { name: 'Show password' })).toBeVisible()
   const home = page.getByRole('link', { name: 'Back to Homepage' })
   await expect(home.locator('svg')).toBeVisible()
-  await expect(home.locator('span')).toHaveCSS('opacity', '0')
+  await expect(home.locator('span')).toBeVisible()
+  await expect(home.locator('span')).toHaveCSS('opacity', '1')
+  await expect(home).toHaveCSS('background-color', 'rgb(220, 238, 244)')
+  const homeWidth = await home.evaluate(link => link.getBoundingClientRect().width)
   await home.hover()
   await expect(home.locator('span')).toHaveCSS('opacity', '1')
+  expect(await home.evaluate(link => link.getBoundingClientRect().width)).toBe(homeWidth)
   await page.setViewportSize({ width: 390, height: 844 })
   await expect(page.locator('.cover-panel')).toBeHidden()
   expect(await page.evaluate(() => document.documentElement.scrollWidth)).toBe(390)
@@ -1144,7 +1148,8 @@ test('registration uses one full name and hands off to the shared verification l
   await terms.click()
   await expect(page.getByText('Your provider retains the reservation.')).toBeHidden()
   const back = page.getByRole('link', { name: 'Back to Sign In' })
-  await back.hover()
+  await expect(back.locator('svg')).toBeVisible()
+  await expect(back.locator('span')).toBeVisible()
   await expect(back.locator('span')).toHaveCSS('opacity', '1')
   await page.getByLabel('Email address', { exact: true }).fill(account.email)
   await page.getByLabel('Password', { exact: true }).fill('classroom-test-password')
@@ -1347,16 +1352,30 @@ test('provider can update hosted branch contact details', async ({ page }) => {
 test('administrator can manage account status and publish an agreement', async ({ page }) => {
   await prepare(page, 'ADMIN')
   const requests: unknown[] = []
+  const tourist = { id: 'member-1', name: 'Test Member', email: 'member@example.test', role: 'TOURIST', deactivatedAt: null as string | null }
+  const users = [
+    tourist,
+    { id: 'member-2', name: 'Test Provider', email: 'provider@example.test', role: 'PROVIDER', deactivatedAt: null },
+    ...Array.from({ length: 98 }, (_, index) => ({
+      id: `extra-provider-${index}`, name: `Extra provider ${index + 1}`, email: `provider-${index}@example.test`, role: 'PROVIDER', deactivatedAt: null,
+    })),
+    { id: 'member-3', name: 'Test Coordinator', email: 'coordinator@example.test', role: 'COORDINATOR', deactivatedAt: null },
+    { id: 'member-4', name: 'Test Administrator', email: 'admin@example.test', role: 'ADMIN', deactivatedAt: null },
+  ]
   let version = 'v1'
   await page.route('**/api/ag/admin/users**', route => {
-    if (route.request().method() === 'PATCH') {
-      requests.push(route.request().postDataJSON())
-      return route.fulfill({ json: {} })
+    const request = route.request()
+    const url = new URL(request.url())
+    if (request.method() === 'PATCH') {
+      expect(url.pathname).toBe(`/api/ag/admin/users/${tourist.id}/status`)
+      const body = request.postDataJSON()
+      requests.push(body)
+      tourist.deactivatedAt = body.active ? null : '2026-12-15T00:00:00Z'
+      return route.fulfill({ json: tourist })
     }
-    return route.fulfill({ json: [
-      { id: 'member-2', name: 'Test Provider', email: 'provider@example.test', role: 'PROVIDER' },
-      { id: 'member-1', name: 'Test Member', email: 'member@example.test', role: 'TOURIST' },
-    ] })
+    const offset = Number(url.searchParams.get('offset'))
+    const limit = Number(url.searchParams.get('limit'))
+    return route.fulfill({ json: users.slice(offset, offset + limit) })
   })
   await page.route('**/api/ag/agreements/current**', route => route.fulfill({
     json: { role: new URL(route.request().url()).searchParams.get('role'), version, terms: { Privacy: 'Existing terms' } },
@@ -1367,18 +1386,117 @@ test('administrator can manage account status and publish an agreement', async (
     return route.fulfill({ json: {} })
   })
   await page.goto('/workspace/accounts')
-  await expect(page.getByRole('heading', { name: 'Tourists' })).toBeVisible()
-  await expect(page.getByRole('heading', { name: 'Tourism service providers' })).toBeVisible()
-  await page.getByRole('listitem').filter({ hasText: 'Test Member' }).getByRole('button', { name: 'Deactivate', exact: true }).click()
+  const roles = page.getByRole('group', { name: 'Account roles' })
+  const accountStatus = page.getByRole('group', { name: 'Account status' })
+  const showActive = accountStatus.getByRole('button', { name: 'Active', exact: true })
+  const showDeactivated = accountStatus.getByRole('button', { name: 'Deactivated', exact: true })
+  const search = page.getByRole('searchbox', { name: 'Search accounts' })
+  const touristRole = roles.getByRole('button', { name: 'Tourists' })
+  const member = page.getByRole('listitem').filter({ hasText: 'Test Member' })
+  await expect(member).toBeVisible()
+  await expect(member.getByRole('button', { name: 'Reactivate', exact: true })).toHaveCount(0)
+  await expect(touristRole).toHaveAttribute('aria-pressed', 'true')
+  await expect(showActive).toHaveAttribute('aria-pressed', 'true')
+  await expect(page.getByText('Test Provider', { exact: true })).toHaveCount(0)
+  await roles.getByRole('button', { name: 'Tourism service providers' }).click()
+  await expect(page.getByRole('listitem').filter({ hasText: 'Test Provider' }).getByRole('button', { name: 'Deactivate', exact: true })).toBeVisible()
+  await page.getByRole('button', { name: 'Next', exact: true }).click()
+  await expect(page.getByText('Extra provider 98', { exact: true })).toBeVisible()
+  await search.fill('  PROVIDER-97@EXAMPLE.TEST  ')
+  await expect(page.getByText('Extra provider 98', { exact: true })).toBeVisible()
+  await expect(page.getByText('Extra provider 97', { exact: true })).toHaveCount(0)
+  await expect(page.getByRole('button', { name: 'Next', exact: true })).toHaveCount(0)
+  await showDeactivated.click()
+  await expect(page.getByText('No accounts match your search.')).toBeVisible()
+  await showActive.click()
+  await search.clear()
+  await roles.getByRole('button', { name: 'Booking coordinators' }).click()
+  await expect(page.getByRole('listitem').filter({ hasText: 'Test Coordinator' }).getByRole('button', { name: 'Deactivate', exact: true })).toBeVisible()
+  await roles.getByRole('button', { name: 'Administrators' }).click()
+  const administrator = page.getByRole('listitem').filter({ hasText: 'Test Administrator' })
+  await expect(administrator).toBeVisible()
+  await expect(administrator.getByRole('button')).toHaveCount(0)
+  await touristRole.click()
+  await search.fill('test member')
+  await member.getByRole('button', { name: 'Deactivate', exact: true }).click()
   await page.getByRole('button', { name: 'Confirm', exact: true }).click()
   await expect(page.getByText('Test Member: deactivation recorded.')).toBeVisible()
+  await expect(member).toHaveCount(0)
+  await showDeactivated.click()
+  await expect(member.getByText('Deactivated', { exact: true })).toBeVisible()
+  await page.reload()
+  await expect(page.getByText('No active accounts in this role.')).toBeVisible()
+  await showDeactivated.click()
+  await member.getByRole('button', { name: 'Reactivate', exact: true }).click()
+  await expect(member.getByRole('button', { name: 'Deactivate', exact: true })).toHaveCount(0)
+  await page.getByRole('button', { name: 'Confirm', exact: true }).click()
+  await expect(page.getByText('No deactivated accounts in this role.')).toBeVisible()
+  await showActive.click()
+  await expect(member.getByRole('button', { name: 'Deactivate', exact: true })).toBeVisible()
+  await expect(member.getByRole('button', { name: 'Reactivate', exact: true })).toHaveCount(0)
   await page.getByRole('button', { name: 'Agreements', exact: true }).click()
   await page.getByRole('button', { name: 'Publish a new version' }).click()
   await page.getByLabel('New version').fill('v2')
   await page.getByLabel('Privacy', { exact: true }).fill('Revised terms')
   await page.getByRole('button', { name: 'Publish agreement', exact: true }).click()
   await expect(page.getByText('Agreement published.')).toBeVisible()
-  expect(requests).toEqual([{ active: false }, { role: 'TOURIST', version: 'v2', terms: { Privacy: 'Revised terms' } }])
+  expect(requests).toEqual([{ active: false }, { active: true }, { role: 'TOURIST', version: 'v2', terms: { Privacy: 'Revised terms' } }])
+})
+
+test('admin case monitoring filters by status and searches across cases', async ({ page }) => {
+  await prepare(page, 'ADMIN')
+  const cases = ['SUBMITTED', 'CANCELLED', 'COMPLETED', 'COMPLETED', 'REJECTED', 'ASSIGNED'].map((status, index) => ({
+    id: `${index}0000000-case`, status,
+    tourist: { name: index === 5 ? 'Lina Cruz' : 'Mia Santos' },
+    report: { id: `report-${index}`, type: 'FLAT_TIRE', location: `Landmark ${index}`, occurredAt: '2026-12-15T00:00:00Z' },
+    items: [{ id: `request-${index}`, status: index === 2 ? 'CONFIRMED' : index === 3 ? 'DECLINED' : 'PENDING' }],
+  }))
+  await page.route('**/api/ag/cases**', route => {
+    const request = route.request()
+    const path = new URL(request.url()).pathname
+    if (path === '/api/ag/cases') return route.fulfill({ json: cases })
+    if (request.method() === 'PATCH' && path.endsWith('/review')) {
+      expect(path).toBe('/api/ag/cases/50000000-case/review')
+      expect(request.postDataJSON()).toMatchObject({ decision: 'NEEDS_INFORMATION' })
+      cases[5]!.status = 'NEEDS_INFORMATION'
+      return route.fulfill({ json: cases[5] })
+    }
+    const entry = cases.find(item => path === `/api/ag/cases/${item.id}`)
+    return route.fulfill({ json: entry ?? {} })
+  })
+  await page.goto('/workspace/cases')
+  const filters = page.getByRole('group', { name: 'Case status' })
+  const search = page.getByRole('searchbox', { name: 'Search cases' })
+  const list = page.getByRole('group', { name: 'Case list' })
+  const caseAt = (index: number) => list.getByRole('button', { name: new RegExp(`AB-${index}0000000`) })
+  await expect(caseAt(4)).toBeVisible()
+  await filters.getByRole('button', { name: 'Pending', exact: true }).click()
+  await expect(list.getByRole('button')).toHaveCount(2)
+  await expect(caseAt(0)).toBeVisible()
+  await expect(caseAt(5)).toBeVisible()
+  await filters.getByRole('button', { name: 'Withdrawn', exact: true }).click()
+  await expect(list.getByRole('button')).toHaveCount(1)
+  await expect(caseAt(1)).toBeVisible()
+  await filters.getByRole('button', { name: 'Successful', exact: true }).click()
+  await expect(list.getByRole('button')).toHaveCount(1)
+  await expect(caseAt(2)).toBeVisible()
+  await filters.getByRole('button', { name: 'Completed', exact: true }).click()
+  await expect(list.getByRole('button')).toHaveCount(2)
+  await expect(caseAt(2)).toBeVisible()
+  await expect(caseAt(3)).toBeVisible()
+  await search.fill('  ab-30000000  ')
+  await expect(list.getByRole('button')).toHaveCount(1)
+  await expect(caseAt(3)).toHaveAttribute('aria-pressed', 'true')
+  await expect(page.locator('.portal-case-summary')).toContainText('Landmark 3')
+  await search.fill('lina cruz')
+  await expect(page.getByText('No cases match your search.')).toBeVisible()
+  await expect(page.locator('.portal-case-summary')).toHaveCount(0)
+  await filters.getByRole('button', { name: 'All cases', exact: true }).click()
+  await expect(caseAt(5)).toHaveAttribute('aria-pressed', 'true')
+  await page.getByRole('button', { name: 'Needs more information', exact: true }).click()
+  await page.getByLabel('What information is needed?').fill('Please clarify the location.')
+  await page.getByRole('button', { name: 'Record decision' }).click()
+  await expect(caseAt(5)).toContainText('Needs more information')
 })
 
 for (const role of ['PROVIDER', 'COORDINATOR'] as const) {

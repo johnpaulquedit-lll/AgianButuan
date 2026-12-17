@@ -1,100 +1,160 @@
 <script setup lang="ts">
-type Member = { id: string; name: string; email: string; role: string }
+import type { Role } from '~/stores/session'
+
+type Account = { id: string; name: string; email: string; role: Role; deactivatedAt?: string | null }
+type Member = Omit<Account, 'deactivatedAt'> & { active: boolean }
+
+const roleLabels: Record<Role, string> = {
+  TOURIST: 'Tourists',
+  PROVIDER: 'Tourism service providers',
+  COORDINATOR: 'Booking coordinators',
+  ADMIN: 'Administrators',
+}
 const session = useSessionStore()
 const members = ref<Member[]>([])
+const selectedRole = ref<Role>('TOURIST')
+const activeAccounts = ref(true)
+const search = ref('')
 const offset = ref(0)
-const limit = 50
+const pageSize = 50
+const batchSize = 100
 const loading = ref(false)
-const pending = ref('')
-const error = ref('')
+const pending = ref(false)
+const loadError = ref('')
+const actionError = ref('')
 const status = ref('')
-const confirmation = ref<{ member: Member; active: boolean }>()
-const groups = computed(() => {
-  const labels: Record<string, string> = {
-    TOURIST: 'Tourists', PROVIDER: 'Tourism service providers',
-    COORDINATOR: 'Booking coordinators', ADMIN: 'Administrators',
-  }
-  const roles = [...new Set(members.value.map(member => member.role))]
-  roles.sort((a, b) => {
-    const order = ['TOURIST', 'PROVIDER', 'COORDINATOR', 'ADMIN']
-    return (order.indexOf(a) < 0 ? order.length : order.indexOf(a)) -
-      (order.indexOf(b) < 0 ? order.length : order.indexOf(b)) || a.localeCompare(b)
-  })
-  return roles.map(role => ({ role, label: labels[role] ?? role, members: members.value.filter(member => member.role === role) }))
-})
+const confirmation = ref<string>()
+const query = computed(() => search.value.trim().toLowerCase())
+const filtered = computed(() => members.value.filter(member =>
+  member.role === selectedRole.value && member.active === activeAccounts.value &&
+  (member.name.toLowerCase().includes(query.value) || member.email.toLowerCase().includes(query.value))))
+const visibleMembers = computed(() => filtered.value.slice(offset.value, offset.value + pageSize))
+let mounted = true
 
 async function load() {
   loading.value = true
-  error.value = ''
+  loadError.value = ''
+  const token = session.token
+  const accounts = new Map<string, Member>()
   try {
-    const result = await session.request<unknown>(`/admin/users?offset=${offset.value}&limit=${limit}`)
-    if (!Array.isArray(result) || !result.every((item: Member) =>
-      typeof item?.id === 'string' && typeof item.name === 'string' &&
-      typeof item.email === 'string' && typeof item.role === 'string')) {
-      throw new Error('The server returned an unsupported account list.')
+    for (let batchOffset = 0; ; batchOffset += batchSize) {
+      const result = await session.request<unknown>(`/admin/users?offset=${batchOffset}&limit=${batchSize}`)
+      if (!mounted || session.token !== token) return
+      if (!Array.isArray(result) || !result.every((item: Account) =>
+        typeof item?.id === 'string' && typeof item.name === 'string' && typeof item.email === 'string' &&
+        typeof item.role === 'string' && Object.hasOwn(roleLabels, item.role) &&
+        (item.deactivatedAt == null || typeof item.deactivatedAt === 'string'))) {
+        throw new Error('The server returned an unsupported account list.')
+      }
+      for (const { id, name, email, role, deactivatedAt } of result as Account[]) {
+        accounts.set(id, { id, name, email, role, active: !deactivatedAt })
+      }
+      if (result.length < batchSize) break
     }
-    members.value = result
+    members.value = [...accounts.values()]
   } catch (problem) {
-    error.value = (problem as Error).message
+    loadError.value = (problem as Error).message
   } finally { loading.value = false }
 }
 
-async function changeStatus() {
-  const choice = confirmation.value
-  if (!choice || pending.value) return
-  pending.value = choice.member.id
-  error.value = status.value = ''
-  try {
-    await session.request(`/admin/users/${encodeURIComponent(choice.member.id)}/status`, {
-      method: 'PATCH', body: { active: choice.active },
-    })
-    confirmation.value = undefined
-    status.value = `${choice.member.name}: ${choice.active ? 'reactivation' : 'deactivation'} recorded.`
-    await load()
-  } catch (problem) {
-    error.value = (problem as Error).message
-  } finally { pending.value = '' }
+function selectAccount(id?: string) {
+  confirmation.value = id
+  actionError.value = ''
 }
 
+async function changeStatus(member: Member) {
+  if (confirmation.value !== member.id || member.role === 'ADMIN' || pending.value) return
+  const active = !member.active
+  pending.value = true
+  actionError.value = status.value = ''
+  try {
+    await session.request(`/admin/users/${encodeURIComponent(member.id)}/status`, {
+      method: 'PATCH', body: { active },
+    })
+    member.active = active
+    selectAccount()
+    status.value = `${member.name}: ${active ? 'reactivation' : 'deactivation'} recorded.`
+  } catch (problem) {
+    actionError.value = (problem as Error).message
+  } finally { pending.value = false }
+}
+
+watch([selectedRole, activeAccounts, query], () => {
+  offset.value = 0
+  selectAccount()
+})
+watch(() => filtered.value.length, length => {
+  const lastOffset = Math.max(0, Math.ceil(length / pageSize) - 1) * pageSize
+  offset.value = Math.min(offset.value, lastOffset)
+})
+
 function page(delta: number) {
-  offset.value = Math.max(0, offset.value + delta * limit)
-  void load()
+  offset.value += delta * pageSize
+  selectAccount()
 }
 
 onMounted(load)
+onBeforeUnmount(() => { mounted = false })
 </script>
 
 <template>
   <section class="portal-card portal-panel border grid gap-3" aria-labelledby="accounts-title">
     <h2 id="accounts-title" class="font-bold">Manage accounts</h2>
-    <p v-if="error" role="alert">{{ error }} <button type="button" class="work-link" @click="load">Retry</button></p>
-    <p v-if="status" role="status">{{ status }}</p>
-    <p v-if="loading" role="status">Loading accounts…</p>
-    <p v-else-if="!members.length && !error">No accounts on this page.</p>
-    <p v-if="members.length" class="text-sm">Accounts are grouped by role on this page.</p>
-    <section v-for="group in groups" :key="group.role" class="grid gap-2">
-      <h3 class="font-bold">{{ group.label }}</h3>
-      <ul class="grid gap-3">
-        <li v-for="member in group.members" :key="member.id" class="rounded-lg border border-line p-3">
-          <strong>{{ member.name }}</strong>
-          <p>{{ member.email }} · {{ member.role }}</p>
-          <div v-if="member.role !== 'ADMIN'" class="mt-2 flex flex-wrap gap-3">
-            <button type="button" class="work-link" :disabled="loading || !!pending" @click="confirmation = { member, active: false }">Deactivate</button>
-            <button type="button" class="work-link" :disabled="loading || !!pending" @click="confirmation = { member, active: true }">Reactivate</button>
+    <div class="flex flex-wrap gap-2" role="group" aria-label="Account roles">
+      <button v-for="(label, role) in roleLabels" :key="role" type="button"
+        class="portal-filter-button"
+        :aria-pressed="selectedRole === role" aria-controls="account-role-list" :disabled="pending"
+        @click="selectedRole = role">{{ label }}</button>
+    </div>
+    <label class="grid max-w-lg gap-1.5 text-sm font-bold">
+      Search accounts
+      <input v-model="search" type="search" placeholder="Name or email" :disabled="pending"
+        class="portal-input min-h-11 min-w-0 w-full rounded-lg border border-line bg-white px-3 py-2 text-sm font-normal text-navy placeholder:text-ink">
+    </label>
+    <div class="flex flex-wrap gap-2" role="group" aria-label="Account status">
+      <button v-for="active in [true, false]" :key="String(active)" type="button" class="portal-filter-button"
+        :aria-pressed="activeAccounts === active" aria-controls="account-role-list" :disabled="pending"
+        @click="activeAccounts = active">{{ active ? 'Active' : 'Deactivated' }}</button>
+    </div>
+    <p v-if="status" role="status" class="text-sm text-emerald-800">{{ status }}</p>
+    <section id="account-role-list" class="grid gap-2" aria-labelledby="account-role-title">
+      <h3 id="account-role-title" class="font-bold">{{ roleLabels[selectedRole] }}</h3>
+      <p v-if="loading" role="status">Loading accounts…</p>
+      <p v-else-if="loadError" role="alert">{{ loadError }} <button type="button" class="font-bold underline" @click="load">Retry</button></p>
+      <p v-else-if="!visibleMembers.length" role="status" class="text-sm text-ink">
+        {{ query ? 'No accounts match your search.' : activeAccounts ? 'No active accounts in this role.' : 'No deactivated accounts in this role.' }}
+      </p>
+      <ul v-else class="grid gap-2">
+        <li v-for="member in visibleMembers" :key="member.id" class="rounded-lg border border-line p-3">
+          <div class="flex flex-wrap items-center justify-between gap-3">
+            <div class="min-w-0">
+              <div class="flex flex-wrap items-center gap-2">
+                <strong>{{ member.name }}</strong>
+                <span v-if="!member.active" class="rounded-full bg-slate-100 px-2 py-1 text-xs font-bold text-slate-700">Deactivated</span>
+              </div>
+              <p class="text-sm text-ink">{{ member.email }}</p>
+            </div>
+            <button v-if="member.role !== 'ADMIN'" type="button" :disabled="pending" @click="selectAccount(member.id)"
+              class="portal-button min-h-11 rounded-lg border border-line bg-white px-3 py-2 text-sm font-bold disabled:opacity-55"
+              :class="member.active ? 'text-red-700 hover:bg-red-50' : 'text-action hover:bg-blue-50'">
+              {{ member.active ? 'Deactivate' : 'Reactivate' }}
+            </button>
+          </div>
+          <div v-if="confirmation === member.id" class="mt-3 grid gap-2 border-t border-line pt-3">
+            <p role="status">{{ member.active ? 'Deactivate' : 'Reactivate' }} {{ member.name }}?</p>
+            <p v-if="actionError" role="alert" class="text-sm text-red-800">{{ actionError }}</p>
+            <div class="flex flex-wrap items-center gap-3">
+              <button type="button" class="portal-settings-save" :disabled="pending" @click="changeStatus(member)">Confirm</button>
+              <button type="button" class="portal-settings-toggle disabled:opacity-55" :disabled="pending" @click="selectAccount()">Cancel</button>
+            </div>
           </div>
         </li>
       </ul>
-    </section>
-    <div class="flex gap-3">
-      <button type="button" class="work-link" :disabled="loading || offset === 0" @click="page(-1)">Previous</button>
-      <button type="button" class="work-link" :disabled="loading || members.length < limit" @click="page(1)">Next</button>
-    </div>
-    <div v-if="confirmation" role="alert" class="grid gap-2 rounded-lg border border-line p-3">
-      <p>{{ confirmation.active ? 'Reactivate' : 'Deactivate' }} {{ confirmation.member.name }}?</p>
-      <div class="flex gap-3">
-        <button type="button" class="portal-settings-save" :disabled="!!pending" @click="changeStatus">Confirm</button>
-        <button type="button" class="work-link" :disabled="!!pending" @click="confirmation = undefined">Cancel</button>
+      <div v-if="filtered.length > pageSize" class="flex flex-wrap items-center gap-2">
+        <button type="button" class="portal-settings-toggle disabled:opacity-55" :disabled="pending || offset === 0" @click="page(-1)">Previous</button>
+        <button type="button" class="portal-settings-toggle disabled:opacity-55" :disabled="pending || offset + pageSize >= filtered.length" @click="page(1)">Next</button>
+        <p class="text-sm text-ink">{{ offset + 1 }}–{{ Math.min(offset + pageSize, filtered.length) }} of {{ filtered.length }}</p>
       </div>
-    </div>
+    </section>
   </section>
 </template>

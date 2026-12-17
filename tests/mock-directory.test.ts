@@ -18,7 +18,9 @@ test('mock hosted branch and account status controls preserve their updates', as
   const admin = await login('admin@agianbutuan.test')
   const provider = await login('provider@agianbutuan.test')
   const original = await (await request('provider/branch', { headers: provider })).json()
-  const users = await (await request('admin/users?offset=0&limit=50', { headers: admin })).json()
+  const listUsers = async () => (await request('admin/users?offset=0&limit=50', { headers: admin })).json()
+  const users = await listUsers()
+  expect(users).toEqual(expect.arrayContaining([expect.objectContaining({ role: 'ADMIN' })]))
   const member = users.find((user: { email: string }) => user.email === 'provider@agianbutuan.test')
   const updateStatus = (active: boolean) => request(`admin/users/${member.id}/status`, {
     method: 'PATCH', headers: admin, body: JSON.stringify({ active }),
@@ -30,6 +32,7 @@ test('mock hosted branch and account status controls preserve their updates', as
     expect((await updateBranch('New contact', 'Daily', null)).ok).toBe(true)
     expect(await (await request('provider/branch', { headers: provider })).json()).toMatchObject({ contact: 'New contact', supportHours: 'Daily' })
     expect((await updateStatus(false)).ok).toBe(true)
+    expect(await listUsers()).toEqual(expect.arrayContaining([expect.objectContaining({ id: member.id, deactivatedAt: expect.any(String) })]))
     expect((await request('provider/branch', { headers: provider })).status).toBe(401)
   } finally {
     await updateStatus(true)

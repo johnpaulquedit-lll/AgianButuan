@@ -33,15 +33,15 @@ defineProps<{ title: string; subtitle: string; showHomeLink?: boolean; signInQue
           <slot />
 
           <footer v-if="signInQuery" class="auth-directory">
-            <NuxtLink class="auth-back-link" :to="{ path: '/login', query: signInQuery }" aria-label="Back to Sign In">
+            <NuxtLink class="auth-back-link" :to="{ path: '/login', query: signInQuery }">
               <ArrowLeft :size="20" aria-hidden="true" />
-              <span aria-hidden="true">Back to Sign In</span>
+              <span>Back to Sign In</span>
             </NuxtLink>
           </footer>
           <footer v-if="showHomeLink" class="auth-directory">
-            <NuxtLink class="auth-back-link" to="/" aria-label="Back to Homepage">
+            <NuxtLink class="auth-back-link" to="/">
               <ArrowLeft :size="20" aria-hidden="true" />
-              <span aria-hidden="true">Back to Homepage</span>
+              <span>Back to Homepage</span>
             </NuxtLink>
           </footer>
         </section>
@@ -133,31 +133,14 @@ defineProps<{ title: string; subtitle: string; showHomeLink?: boolean; signInQue
   min-height: 44px;
   align-items: center;
   justify-content: center;
+  gap: 7px;
   border-radius: 9px;
   padding-inline: 11px;
+  background: #dceef4;
   color: var(--ab-brand);
   font-size: 13px;
   font-weight: 700;
   text-decoration: none;
-}
-
-.auth-back-link span {
-  max-width: 0;
-  overflow: hidden;
-  opacity: 0;
-  white-space: nowrap;
-  transition: max-width .2s ease, opacity .2s ease, margin-inline-start .2s ease;
-}
-
-.auth-back-link:is(:hover, :focus-visible) { background: #dceef4; }
-.auth-back-link:is(:hover, :focus-visible) span { max-width: 140px; margin-inline-start: 7px; opacity: 1; }
-
-@media (hover: none) {
-  .auth-back-link span { max-width: 140px; margin-inline-start: 7px; opacity: 1; }
-}
-
-@media (prefers-reduced-motion: reduce) {
-  .auth-back-link span { transition: none; }
 }
 
 @media (max-width: 767px) {

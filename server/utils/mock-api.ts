@@ -331,7 +331,9 @@ export async function mockApi(event: H3Event, path: string) {
       const offset = Number(getQuery(event).offset ?? 0)
       const limit = Number(getQuery(event).limit)
       if (!Number.isInteger(offset) || offset < 0 || !Number.isInteger(limit) || limit < 1 || limit > 100) throw createError({ statusCode: 400, message: 'Invalid account page.' })
-      return accounts.filter(row => row.role !== 'ADMIN').slice(offset, offset + limit).map(({ id, name, email, role }) => ({ id, name, email, role }))
+      return accounts.slice(offset, offset + limit).map(({ id, name, email, role, deactivatedAt }) => ({
+        id, name, email, role, deactivatedAt: deactivatedAt ?? null,
+      }))
     }
     const members = accounts.filter(row => ['TOURIST', 'PROVIDER', 'COORDINATOR'].includes(row.role) && row.verifiedAt && row.approval === 'APPROVED' && !row.deactivatedAt)
     if (!action) return members.map(({ id, name, email, role }) => ({ id, name, email, role })).sort((a, b) => a.name.localeCompare(b.name))
