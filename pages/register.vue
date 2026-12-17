@@ -1,5 +1,5 @@
 <script setup lang="ts">
-import { ArrowLeft, ClipboardCheck, Eye, EyeOff, Store, UserRound, X } from '@lucide/vue'
+import { ClipboardCheck, Eye, EyeOff, Store, UserRound, X } from '@lucide/vue'
 import { imageTypes, label } from '~/utils/forms'
 import { applicationImageCount, applicationImageReference } from '~/utils/application-images'
 import { api } from '~/utils/http'
@@ -12,7 +12,7 @@ const route = useRoute()
 const signupVerification = useSignupVerification()
 const pendingSignup = signupVerification.pending
 const handoff = computed(() => authQuery(route.query))
-const form = reactive({ lastName: '', firstName: '', email: '', password: '', role: 'TOURIST' as MemberRole, applicationNote: '' })
+const form = reactive({ name: '', email: '', password: '', role: 'TOURIST' as MemberRole, applicationNote: '' })
 const branch = reactive({ name: '', barangay: '', address: '', contact: '', supportHours: '', policy: '', category: 'ACCOMMODATION' })
 const agreed = ref(false)
 const terms = ref<MemberAgreement>()
@@ -20,26 +20,19 @@ const loadingTerms = ref(true)
 const termsError = ref('')
 let termsRequest = 0
 const questions = ref<{ question: string; choices: string[] }[]>([])
+const loadingAssessment = ref(false)
+const assessmentError = ref('')
 const answers = reactive<number[]>([])
 const error = ref('')
 const busy = ref(false)
 const ready = ref(false)
 const showPassword = ref(false)
-const showSignup = ref(false)
 const showAgreement = ref(false)
-const signupHeading = ref<HTMLElement>()
-const professionalHeading = ref<HTMLElement>()
 const attachments = ref<{ id: number; name: string; reference: string }[]>([])
 const preparingImages = ref(false)
 const imageError = ref('')
 let nextAttachmentId = 0
 const categories = ['ACCOMMODATION', 'FOOD_AND_DINING', 'TOURS_AND_ACTIVITIES', 'TRANSPORTATION_AND_RENTALS']
-const canContinue = computed(() => {
-  if (preparingImages.value || !form.applicationNote.trim()) return false
-  if (form.role === 'PROVIDER') return Object.values(branch).every(value => value.trim().length > 0)
-  return questions.value.length > 0 && questions.value.every((question, index) =>
-    Number.isInteger(answers[index]) && answers[index]! >= 0 && answers[index]! < question.choices.length)
-})
 
 async function loadTerms(role = form.role) {
   const request = ++termsRequest
@@ -67,17 +60,20 @@ onMounted(() => {
 })
 watch(() => form.role, role => {
   error.value = ''
-  showSignup.value = false
   attachments.value = []
   imageError.value = ''
   void loadTerms(role)
+  if (role === 'COORDINATOR') void loadAssessment()
 })
 
-watch(() => form.role, async role => {
-  if (role !== 'COORDINATOR' || questions.value.length) return
+async function loadAssessment() {
+  if (loadingAssessment.value || questions.value.length) return
+  loadingAssessment.value = true
+  assessmentError.value = ''
   try { questions.value = await api('/assessment') }
-  catch { error.value = 'The coordinator assessment could not load. Choose the coordinator account type again to retry.' }
-})
+  catch { assessmentError.value = 'The coordinator assessment could not load.' }
+  finally { loadingAssessment.value = false }
+}
 
 async function selectImages(event: Event) {
   const input = event.currentTarget as HTMLInputElement
@@ -110,20 +106,12 @@ function removeImage(id: number) {
 }
 
 async function submit() {
-  if (form.role !== 'TOURIST' && !showSignup.value) {
-    if (!canContinue.value) return
-    showSignup.value = true
-    await nextTick()
-    signupHeading.value?.focus()
-    return
-  }
-  if (!terms.value || terms.value.role !== form.role || !agreed.value || busy.value) return
+  if (!terms.value || terms.value.role !== form.role || !agreed.value || busy.value || preparingImages.value) return
+  if (form.role === 'COORDINATOR' && !questions.value.length) return
   error.value = ''
-  const firstName = form.firstName.trim()
-  const lastName = form.lastName.trim()
-  const name = form.role === 'PROVIDER' ? branch.name.trim() : `${firstName} ${lastName}`
-  if ((form.role !== 'PROVIDER' && (!firstName || !lastName)) || !name || name.length > 200) {
-    error.value = 'Enter a first and last name with no more than 200 characters in the full name.'
+  const name = form.name.trim()
+  if (!name || name.length > 200) {
+    error.value = 'Enter your full name using up to 200 characters.'
     return
   }
   busy.value = true
@@ -132,7 +120,7 @@ async function submit() {
     const result = await api<{ delivered: boolean; demoVerificationToken?: string }>('/auth/register', { method: 'POST', body: {
       name, email, password: form.password, role: form.role, acceptedAgreementVersion: terms.value.version,
       ...(form.role !== 'TOURIST' ? {
-        applicationNote: form.applicationNote,
+        applicationNote: form.applicationNote.trim(),
         ...(attachments.value.length ? { attachmentRefs: attachments.value.map(attachment => attachment.reference) } : {}),
       } : {}),
       ...(form.role === 'COORDINATOR' ? { answers } : {}),
@@ -155,12 +143,6 @@ async function submit() {
   } finally { busy.value = false }
 }
 
-async function backToProfessionalDetails() {
-  error.value = ''
-  showSignup.value = false
-  await nextTick()
-  professionalHeading.value?.focus()
-}
 </script>
 <template>
   <AuthShell title="Create an account" subtitle="Join AgianButuan as a tourist, tourism service provider, or booking coordinator." :sign-in-query="handoff">
@@ -174,14 +156,35 @@ async function backToProfessionalDetails() {
           </label>
         </div>
       </fieldset>
-      <fieldset v-if="form.role !== 'TOURIST'" v-show="!showSignup" :disabled="showSignup" class="registration-section" aria-labelledby="professional-heading">
+      <section class="registration-section" aria-labelledby="signup-heading">
+        <div class="registration-heading">
+          <span class="registration-icon"><UserRound :size="18" aria-hidden="true" /></span>
+          <div><h2 id="signup-heading">Sign up details</h2><p>Set up the details you will use to sign in.</p></div>
+        </div>
+        <div class="field">
+          <label for="full-name">{{ form.role === 'PROVIDER' ? 'Provider Representative Full Name' : 'Full name' }}</label>
+          <input id="full-name" v-model="form.name" class="form-input" autocomplete="name" maxlength="200" required>
+        </div>
+        <div class="field"><label for="email">Email address</label><input id="email" v-model="form.email" class="form-input" type="email" autocomplete="email" maxlength="254" required></div>
+        <div class="field">
+          <label for="password">Password</label>
+          <div class="password-field">
+            <input id="password" v-model="form.password" class="form-input" :type="showPassword ? 'text' : 'password'" autocomplete="new-password" minlength="12" maxlength="128" required>
+            <button type="button" :aria-label="showPassword ? 'Hide password' : 'Show password'" aria-controls="password" @click="showPassword = !showPassword">
+              <Eye v-if="showPassword" :size="19" aria-hidden="true" />
+              <EyeOff v-else :size="19" aria-hidden="true" />
+            </button>
+          </div>
+        </div>
+      </section>
+      <section v-if="form.role !== 'TOURIST'" class="registration-section" aria-labelledby="professional-heading">
         <div class="registration-heading">
           <span class="registration-icon">
             <Store v-if="form.role === 'PROVIDER'" :size="18" aria-hidden="true" />
             <ClipboardCheck v-else :size="18" aria-hidden="true" />
           </span>
-          <div v-if="form.role === 'PROVIDER'"><h2 id="professional-heading" ref="professionalHeading" tabindex="-1">Branch details</h2><p>Tell us about the branch you represent.</p></div>
-          <div v-else><h2 id="professional-heading" ref="professionalHeading" tabindex="-1">Coordinator assessment</h2><p>Answer each question as part of your application.</p></div>
+          <div v-if="form.role === 'PROVIDER'"><h2 id="professional-heading">Branch details</h2><p>Tell us about the branch you represent.</p></div>
+          <div v-else><h2 id="professional-heading">Coordinator assessment</h2><p>Answer each question as part of your application.</p></div>
         </div>
         <div v-if="form.role === 'PROVIDER'" class="branch-grid">
           <div v-for="key in (['name', 'contact'] as const)" :key="key" class="field">
@@ -203,7 +206,8 @@ async function backToProfessionalDetails() {
           </div>
         </div>
         <template v-else>
-          <p v-if="!questions.length && !error" class="registration-note" role="status">Loading assessment…</p>
+          <p v-if="loadingAssessment" class="registration-note" role="status">Loading assessment…</p>
+          <p v-if="assessmentError" class="error-text" role="alert">{{ assessmentError }} <button type="button" class="work-link" @click="loadAssessment">Retry</button></p>
           <div v-for="(question, index) in questions" :key="question.question" class="assessment-question">
             <label :for="'question-' + index"><span class="question-number">{{ index + 1 }}</span><span>{{ question.question }}</span></label>
             <select :id="'question-' + index" v-model="answers[index]" class="form-input" required><option :value="undefined" disabled>Select an answer</option><option v-for="(choice, indexChoice) in question.choices" :key="choice" :value="indexChoice">{{ choice }}</option></select>
@@ -227,28 +231,6 @@ async function backToProfessionalDetails() {
             </li>
           </ul>
         </div>
-      </fieldset>
-      <template v-if="form.role === 'TOURIST' || showSignup">
-      <section class="registration-section" aria-labelledby="signup-heading">
-        <div class="registration-heading">
-          <span class="registration-icon"><UserRound :size="18" aria-hidden="true" /></span>
-          <div><h2 id="signup-heading" ref="signupHeading" tabindex="-1">Sign up details</h2><p>Set up the details you will use to sign in.</p></div>
-        </div>
-        <div v-if="form.role !== 'PROVIDER'" class="name-grid">
-          <div class="field"><label for="last-name">Last Name</label><input id="last-name" v-model="form.lastName" class="form-input" autocomplete="family-name" maxlength="200" required></div>
-          <div class="field"><label for="first-name">First Name</label><input id="first-name" v-model="form.firstName" class="form-input" autocomplete="given-name" maxlength="200" required></div>
-        </div>
-        <div class="field"><label for="email">Email address</label><input id="email" v-model="form.email" class="form-input" type="email" autocomplete="email" maxlength="254" required></div>
-        <div class="field">
-          <label for="password">Password</label>
-          <div class="password-field">
-            <input id="password" v-model="form.password" class="form-input" :type="showPassword ? 'text' : 'password'" autocomplete="new-password" minlength="12" maxlength="128" required>
-            <button type="button" :aria-label="showPassword ? 'Hide password' : 'Show password'" aria-controls="password" @click="showPassword = !showPassword">
-              <Eye v-if="showPassword" :size="19" aria-hidden="true" />
-              <EyeOff v-else :size="19" aria-hidden="true" />
-            </button>
-          </div>
-        </div>
       </section>
       <div class="agreement-section">
         <p v-if="loadingTerms" class="text-xs text-slate-600" role="status">Loading agreement…</p>
@@ -265,16 +247,8 @@ async function backToProfessionalDetails() {
           </dl>
         </div>
       </div>
-      <div v-if="form.role !== 'TOURIST'" class="back-step-wrap">
-        <button type="button" class="back-step" :disabled="busy" :aria-label="form.role === 'PROVIDER' ? 'Back to branch details' : 'Back to assessment'" @click="backToProfessionalDetails">
-          <ArrowLeft :size="19" aria-hidden="true" />
-          <span>Back to {{ form.role === 'PROVIDER' ? 'branch details' : 'assessment' }}</span>
-        </button>
-      </div>
-      </template>
       <p v-if="error" class="error-text mt-3" role="alert">{{ error }}</p>
-      <button v-if="form.role !== 'TOURIST' && !showSignup" class="submit-button" :disabled="!canContinue">Continue</button>
-      <button v-else class="submit-button" :disabled="busy || !terms || !agreed || (form.role === 'COORDINATOR' && !questions.length)">{{ busy ? 'Submitting…' : 'Create account' }}</button>
+      <button class="submit-button" :disabled="busy || preparingImages || !terms || !agreed || (form.role === 'COORDINATOR' && !questions.length)">{{ busy ? 'Submitting…' : 'Create account' }}</button>
     </form>
     <p v-if="pendingSignup" class="form-footer">
       <NuxtLink :to="{ path: '/verify', query: { ...handoff, email: pendingSignup.email } }">Resume email verification</NuxtLink>
@@ -289,9 +263,8 @@ async function backToProfessionalDetails() {
 .registration-heading h2 { margin: 0; color: #0d2e3d; font-size: 15px; font-weight: 800; line-height: 1.4; }
 .registration-heading p, .registration-note { margin: 3px 0 0; color: #687e89; font-size: 12px; line-height: 1.5; }
 .registration-section .field:last-child { margin-bottom: 0; }
-.branch-grid, .name-grid { display: grid; gap: 0 12px; }
+.branch-grid { display: grid; gap: 0 12px; }
 .branch-category { margin-top: 12px; }
-.name-grid .field:last-child { margin-bottom: 16px; }
 .application-background { margin-top: 16px; }
 .assessment-question { margin-top: 12px; border: 1px solid #dce7ed; border-radius: 9px; padding: 12px; background: rgb(255 255 255 / .23); }
 .assessment-question label { display: flex; align-items: flex-start; gap: 9px; margin-bottom: 10px; color: #273449; font-size: 13px; font-weight: 700; line-height: 1.5; }
@@ -299,9 +272,8 @@ async function backToProfessionalDetails() {
 .agreement-section { margin-block: 2px 14px; }
 .agreement-accept { display: flex; align-items: flex-start; gap: 8px; line-height: 1.5; }
 .agreement-accept input { flex: none; margin-top: 4px; accent-color: #16445b; }
-.agreement-link, .back-step { color: #16445b; font-weight: 700; cursor: pointer; }
-.agreement-link { margin-left: .25em; text-decoration: underline; text-underline-offset: 3px; }
-.agreement-link:disabled, .back-step:disabled { opacity: .6; cursor: not-allowed; }
+.agreement-link { margin-left: .25em; color: #16445b; font-weight: 700; cursor: pointer; text-decoration: underline; text-underline-offset: 3px; }
+.agreement-link:disabled { opacity: .6; cursor: not-allowed; }
 .agreement-details { margin: 10px 0 0 22px; color: #3f5967; line-height: 1.6; }
 .agreement-details dd { white-space: pre-wrap; }
 .application-image-input { font-size: 13px; }
@@ -312,18 +284,10 @@ async function backToProfessionalDetails() {
 .application-images span { overflow: hidden; color: #273449; font-size: 12px; text-overflow: ellipsis; white-space: nowrap; }
 .application-images button { display: grid; height: 44px; place-items: center; border-radius: 8px; color: #16445b; }
 .application-images button:hover:not(:disabled) { background: #f9e7e8; color: #a03738; }
-.back-step-wrap { display: flex; justify-content: center; margin-bottom: 4px; }
-.back-step { display: inline-flex; align-items: center; justify-content: center; min-width: 44px; min-height: 44px; border-radius: 8px; padding: 8px; font-size: 13px; }
-.back-step span { overflow: hidden; max-width: 0; opacity: 0; white-space: nowrap; transition: max-width .2s ease, opacity .2s ease, margin .2s ease; }
-.back-step:is(:hover, :focus-visible) span { max-width: 180px; margin-left: 7px; opacity: 1; }
-.back-step:focus-visible { outline: 2px solid #2563eb; outline-offset: 2px; }
-@media (hover: none) { .back-step span { max-width: 180px; margin-left: 7px; opacity: 1; } }
-@media (prefers-reduced-motion: reduce) { .back-step span { transition: none; } }
 @media (min-width: 480px) {
   .branch-grid { grid-template-columns: repeat(2, minmax(0, 1fr)); }
   .branch-full { grid-column: 1 / -1; }
 }
-@media (min-width: 350px) { .name-grid { grid-template-columns: repeat(2, minmax(0, 1fr)); } }
 .password-field { position: relative; }
 .password-field input { padding-right: 52px; }
 .password-field button { position: absolute; top: 50%; right: 4px; display: grid; width: 44px; height: 44px; place-items: center; transform: translateY(-50%); color: #236781; }

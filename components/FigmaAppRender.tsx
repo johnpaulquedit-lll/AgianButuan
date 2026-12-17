@@ -234,7 +234,7 @@ type Booking = { id: string; branch: number; providerId?: string; serviceId?: st
 type Report = { id?: string; type: string; apiType?: string; time: string; place: string; impact: string; evidence: string[]; resolved?: boolean };
 type Offer = { id?: string; status?: string; time: string; extra: number; refund: number; expires: string; terms: string };
 type Item = { id: string; bookingId?: string; activeBookingKey?: string | null; action: string; instructions?: string; stage: string; apiStatus?: string; offer?: Offer; reason?: string };
-type Case = { id: string; displayId?: string; apiStatus?: string; report: Report; items: Item[]; deadline: string; preferences: string; review: string; reason: string; coordinator: string; coordinatorId?: string; touristName?: string; authorized: boolean; payment: string; checkoutUrl?: string; completed: boolean; completedAt?: string; requiresAdminReview?: boolean; acknowledged: boolean; dispute: string; disputeId?: string; resolution: string; adjustment: number; payout: string; paidOutCents?: number; events: string[]; quoteCents?: number; paymentAmountCents?: number; commissionCents?: number; earningsCents?: number; earningsOwnerId?: string; holdReason?: string };
+type Case = { id: string; displayId?: string; apiStatus?: string; report: Report; items: Item[]; deadline: string; preferences: string; review: string; reason: string; coordinator: string; coordinatorId?: string; touristName?: string; authorized: boolean; payment: string; checkoutUrl?: string; completed: boolean; completedAt?: string; requiresAdminReview?: boolean; acknowledged: boolean; dispute: string; disputeId?: string; resolution: string; adjustment: number; payout: string; paidOutCents?: number; events: string[]; incidentUpdates?: string[]; quoteCents?: number; paymentAmountCents?: number; commissionCents?: number; earningsCents?: number; earningsOwnerId?: string; holdReason?: string };
 type Application = { id: number; apiId?: string; role: Role; name: string; email: string; status: string; reason: string; details: string; history: string[]; branch?: number; category?: string; score?: number; responses?: string[]; images?: string[]; references?: string[] };
 type Listing = { id: number; apiId?: string; branch: number; name: string; price: number | null; archived: boolean; description?: string; category?: string; priceUnit?: string };
 type BranchProfile = { apiId?: string; name: string; category: string; barangay: string; address: string; contact: string; hours: string; policy: string; description: string; bookingUrl?: string };
@@ -317,10 +317,11 @@ export default defineComponent({
     let bookings: Booking[] = []; const setBookings = setter(() => bookings, value => { bookings = value })
     let report: Report | null = null; const setReport = setter(() => report, value => { report = value })
     const startNewReport = ref(false)
+    const reportFilter = ref('')
     const editingReportId = ref('')
     const reportLocation = ref('')
-    const reportEvidence = ref<InstanceType<typeof DisruptionEvidence>>()
-    const evidenceRevision = ref(0)
+    const evidenceRemovals = ref(0)
+    const evidenceRevisions = ref<Record<string, number>>({})
     let selected: Record<string, string> = {}; const setSelected = setter(() => selected, value => { selected = value })
     let cases: Case[] = []; const setCases = setter(() => cases, value => { cases = value })
     let caseId = ''; const setCaseId = setter(() => caseId, value => { caseId = value })
@@ -339,7 +340,7 @@ export default defineComponent({
     let demoResendProof = ''
     let pendingProviderId = ''
     let verificationToken = ''; const setVerificationToken = setter(() => verificationToken, value => { verificationToken = value })
-    let selectedEvidenceFiles: File[] = []; const setSelectedEvidenceFiles = setter(() => selectedEvidenceFiles, value => { selectedEvidenceFiles = value })
+    const evidenceDrafts = ref<Record<string, File[]>>({})
     let backendHealth: any = null; const setBackendHealth = setter(() => backendHealth, value => { backendHealth = value })
     let backendError = ''; const setBackendError = setter(() => backendError, value => { backendError = value })
     let apiBusy = false; const setApiBusy = setter(() => apiBusy, value => { apiBusy = value })
@@ -549,6 +550,7 @@ export default defineComponent({
         earningsOwnerId: settlement?.coordinatorId ?? source.payment?.coordinatorId,
         holdReason: source.payment?.holdReason || '',
         events: [...assignmentEvents, ...quoteEvents, ...paymentEvents, ...updateEvents].sort(),
+        incidentUpdates: updateEvents,
         quoteCents: source.quoteCents ?? source.payment?.amountCents ?? 0,
         paymentAmountCents: source.payment?.amountCents || 0,
       }
@@ -587,7 +589,8 @@ export default defineComponent({
         providerServices.value = []
         providerServicesError.value = ''
         setCoordinatorProfile(null)
-        setSelectedEvidenceFiles([]); reportLocation.value = ''; startNewReport.value = false; editingReportId.value = ''
+        evidenceDrafts.value = {}; evidenceRevisions.value = {}; reportFilter.value = ''
+        reportLocation.value = ''; startNewReport.value = false; editingReportId.value = ''
         setSelected({}); setCaseId(''); setBookingId('')
         checkoutErrors.value = {}
       }
@@ -1093,7 +1096,12 @@ export default defineComponent({
   function reasonDialog(title: string, label: string, run: (reason: string) => void) {
     setDialog({ title, body: <form class="grid gap-4" onSubmit={handle(data => { const text = f(data, "reason"); if (text) { run(text); setDialog(null); } })}><Field label={label}><textarea class={input} name="reason" required rows={3} maxlength={3000}/></Field><Button type="submit">Record decision</Button></form> });
   }
-  const caseStatus = (c: Case) => c.apiStatus === 'CANCELLED' ? 'Withdrawn' : c.completed ? (c.items.every(i => i.stage === "Confirmed") ? "Successful" : c.items.some(i => i.stage === "Confirmed") ? "Partially successful" : "Unsuccessful") : c.review !== "Eligible" ? c.review : !c.authorized ? "Awaiting authorization" : c.payment !== "Confirmed" ? "Awaiting payment" : "Coordination in progress";
+  const caseStatus = (c: Case) => c.apiStatus === 'CANCELLED' ? 'Withdrawn' : c.completed ? (c.items.length && c.items.every(i => i.stage === "Confirmed") ? "Successful" : c.items.some(i => i.stage === "Confirmed") ? "Partially successful" : "Unsuccessful") : c.review !== "Eligible" ? c.review : !c.authorized ? "Awaiting authorization" : c.payment !== "Confirmed" ? "Awaiting payment" : "Coordination in progress";
+  function caseGroup(c: Case) {
+    const status = caseStatus(c)
+    if (status === 'Withdrawn' || status === 'Successful') return status
+    return c.completed || c.apiStatus === 'REJECTED' ? 'Other closed cases' : 'Pending'
+  }
   const newCase = async (data: FormData) => {
     const token = session.token;
     if (apiBusy || !token) return;
@@ -1485,12 +1493,12 @@ export default defineComponent({
           } catch (error: any) { setToast(error?.message || 'Could not delete the pending submission.') }
         })}>Delete pending submission</Button>}</div> : !historyReason && !inCoordination ? <div class="portal-card-actions"><Button kind="secondary" onClick={() => {
           removedBookings.value = { ...removedBookings.value, [b.id]: b.schedule || '' }
-          setToast('Booking moved to Booking history.')
+          setToast('Booking moved to history in this browser.')
         }}>Remove from active bookings</Button></div> : historyReason === 'Removed from active list' && <div class="portal-card-actions"><Button kind="secondary" onClick={() => {
           const updated = { ...removedBookings.value }
           delete updated[b.id]
           removedBookings.value = updated
-          setToast('Booking restored to the active list.')
+          setToast('Booking restored to the active list in this browser.')
         }}>Restore booking</Button></div>}
       </article>
     }
@@ -1532,22 +1540,27 @@ export default defineComponent({
   }
 
   function selectReport(entry: Report) {
+    if (entry.id !== report?.id) setSelected({})
     setReport(entry)
+    reportFilter.value = entry.id || ''
     startNewReport.value = false
     editingReportId.value = ''
     reportLocation.value = ''
-    setSelectedEvidenceFiles([])
   }
 
   async function changeReport(entry: Report, action: 'resolve' | 'delete' | 'evidence', evidence?: string) {
-    if (!entry.id || apiBusy || reportEvidence.value?.removing) return
+    if (!entry.id || apiBusy || evidenceRemovals.value) return
     setApiBusy(true)
     try {
       const path = `/disruptions/${entry.id}`
       if (action === 'evidence') await session.request(path + '/evidence', { method: 'PATCH', body: { evidence } })
       else if (action === 'resolve') await session.request(path + '/resolved', { method: 'PATCH' })
       else await session.request(path, { method: 'DELETE' })
-      if (action === 'delete') setReport(null)
+      if (action === 'delete') {
+        if (report?.id === entry.id) setReport(null)
+        if (reportFilter.value === entry.id) reportFilter.value = ''
+        delete evidenceDrafts.value[entry.id]
+      }
       await refreshWorkspace()
       setToast(action === 'resolve' ? 'Disruption marked resolved.' : action === 'delete' ? 'Disruption report deleted.' : 'Written evidence updated.')
     } catch (error) {
@@ -1560,58 +1573,44 @@ export default defineComponent({
   }
 
   function reportDetails(entry: Report) {
-    return <Note><div class="flex flex-wrap items-start justify-between gap-3">
+    const relatedCases = cases.filter(c => entry.id && c.report.id === entry.id)
+    return <Note><div class="grid gap-3"><div class="flex flex-wrap items-start justify-between gap-3">
       <div class="min-w-0">
         <strong>{entry.type} · {entry.place}</strong>
         <p>{localTime(entry.time)}</p>
         <p>{entry.impact}</p>
       </div>
-      {canEditReport(entry) && <Button kind="secondary" disabled={apiBusy || Boolean(reportEvidence.value?.removing)} onClick={() => {
+      {canEditReport(entry) && <Button kind="secondary" disabled={apiBusy || !!evidenceRemovals.value} onClick={() => {
+        if (view !== 'Road disruptions') selectReport(entry)
         editingReportId.value = entry.id!
         startNewReport.value = false
         reportLocation.value = entry.place
         if (view !== 'Road disruptions') navigate('Road disruptions')
         void nextTick(() => document.getElementById('disruption-incident-type')?.focus())
       }}>Edit details</Button>}
+    </div>
+    <div class="flex flex-wrap items-center gap-2"><span>Report status</span><Badge>{entry.resolved ? 'Resolved' : 'Open'}</Badge></div>
+    {relatedCases.length ? <ul class="grid gap-2" aria-label="Linked coordination cases">
+      {relatedCases.map(c => <li class="grid gap-1" key={c.id}>
+        <div class="flex flex-wrap items-center gap-2"><strong>{c.displayId || c.id}</strong><Badge>{caseGroup(c) === 'Other closed cases' ? caseStatus(c) : caseGroup(c)}</Badge></div>
+        {c.incidentUpdates?.length ? <ul class="grid gap-1 pl-4 list-disc" aria-label="Incident updates">
+          {c.incidentUpdates.map((update, index) => <li key={index}>{update}</li>)}
+        </ul> : null}
+      </li>)}
+    </ul> : <div class="flex flex-wrap items-center gap-2"><span>Coordination</span><Badge>{entry.resolved ? 'No linked case' : 'Pending'}</Badge></div>}
     </div></Note>
   }
 
-  function roadDisruptions() {
-    const saved = !startNewReport.value ? report : null
+  function disruptionReportForm(saved: Report | null) {
+    const draftKey = saved?.id || ''
+    const attachments = evidenceDrafts.value[draftKey] || []
     const linked = Boolean(saved?.id && cases.some(c => c.report.id === saved.id))
     const editing = Boolean(saved?.id && canEditReport(saved) && editingReportId.value === saved.id)
     const evidenceEditable = !saved || canUpdateEvidence(saved)
     const savedTime = saved && Number.isFinite(Date.parse(saved.time)) ? new Date(Date.parse(saved.time) + 8 * 3600000).toISOString().slice(0, 16) : ''
-    return <div class="portal-stack">
-      {portalPageHeading('Report road disruption', 'Tell your coordinator what happened and how it affects your arrival.',
-      saved && !editing && <Button kind="secondary" disabled={apiBusy || !!reportEvidence.value?.removing} onClick={() => {
-        startNewReport.value = true
-        editingReportId.value = ''
-        reportLocation.value = ''
-        setSelectedEvidenceFiles([])
-      }}>Start a new report</Button>)}
-      {!!reports.length && <Field label="Saved disruption reports">
-        <select class={input} value={saved?.id || ''} disabled={apiBusy || !!reportEvidence.value?.removing} onChange={event => {
-          const selectedReport = reports.find(entry => entry.id === (event.currentTarget as HTMLSelectElement).value)
-          if (selectedReport) selectReport(selectedReport)
-        }}>
-          <option value="" disabled>Choose a saved report</option>
-          {reports.map(entry => <option key={entry.id} value={entry.id}>{entry.type} · {entry.place}{entry.resolved ? ' · Resolved' : ''}</option>)}
-        </select>
-      </Field>}
-      {saved && !editing && <div class="flex flex-wrap gap-2">
-        {evidenceEditable && <Button kind="secondary" disabled={apiBusy} onClick={() => updateWrittenEvidence(saved)}>Update written evidence</Button>}
-        {!saved.resolved && <Button kind="secondary" disabled={apiBusy} onClick={() => confirm(
-          'Mark disruption resolved?', 'The report and its case history will be retained.', 'Mark resolved',
-          () => void changeReport(saved, 'resolve'),
-        )}>Mark resolved</Button>}
-        {!linked && <Button kind="secondary" disabled={apiBusy} onClick={() => confirm(
-          'Delete unused report?', 'The report and its evidence files will be removed.', 'Delete report',
-          () => void changeReport(saved, 'delete'),
-        )}>Delete unused report</Button>}
-      </div>}
-      <form class={`${panel} grid gap-4 sm:grid-cols-2`} onSubmit={handle(async d => {
-        if (apiBusy || reportEvidence.value?.removing) return
+    const unavailable = apiBusy || !!evidenceRemovals.value
+    return <form key={saved?.id || 'new-report'} aria-label={saved ? `Disruption report at ${saved.place}` : 'New disruption report'} class={`${panel} grid gap-4 sm:grid-cols-2`} onSubmit={handle(async d => {
+        if (apiBusy || evidenceRemovals.value || saved?.resolved || (linked && (!evidenceEditable || !attachments.length))) return
         const place = f(d, 'place')
         if ((!saved || editing) && (!place || place.length > 200)) {
           setToast('Enter a location of up to 200 characters.')
@@ -1622,7 +1621,6 @@ export default defineComponent({
         setApiBusy(true)
         try {
           let incident = saved
-          const attachments = selectedEvidenceFiles
           const type = f(d, 'type')
           const time = f(d, 'time')
           const impact = f(d, 'impact')
@@ -1639,9 +1637,7 @@ export default defineComponent({
             startNewReport.value = false
             editingReportId.value = ''
             reportLocation.value = ''
-            setReport(nextIncident)
             setReports(previous => [nextIncident, ...previous.filter(entry => entry.id !== nextIncident.id)])
-            if (!saved) setSelected({})
           }
           const failed: File[] = []
           for (const file of attachments) {
@@ -1655,18 +1651,22 @@ export default defineComponent({
             if (token !== session.token) return
           }
           if (failed.length) {
-            setSelectedEvidenceFiles(failed)
-            evidenceRevision.value++
+            delete evidenceDrafts.value[draftKey]
+            evidenceDrafts.value[incident.id!] = failed
+            evidenceRevisions.value[incident.id!] = (evidenceRevisions.value[incident.id!] || 0) + 1
             setToast(`Report saved. Retry or remove the files that did not upload: ${failed.map(file => file.name).join(', ')}.`)
             return
           }
-          setSelectedEvidenceFiles([])
+          delete evidenceDrafts.value[draftKey]
           editingReportId.value = ''
           if (linked) {
+            evidenceRevisions.value[incident.id!] = (evidenceRevisions.value[incident.id!] || 0) + 1
             await refreshWorkspace()
             setToast('Disruption evidence saved.')
             return
           }
+          if (incident.id !== report?.id) setSelected({})
+          setReport(incident)
           navigate("Create coordination case")
           setToast(corrected ? 'Corrected report saved. Select your verified reservations next.' : 'Road disruption report saved securely. Select your verified reservations next.')
         } catch (error: any) {
@@ -1679,15 +1679,57 @@ export default defineComponent({
           <LocationField class="sm:col-span-2" label="Incident location" placeholder="Road or nearby landmark" name="place" required disabled={apiBusy} modelValue={reportLocation.value} onUpdate:modelValue={value => { reportLocation.value = value }}/>
           <div class="sm:col-span-2"><Field label="How does this affect your arrival?"><textarea class={input} name="impact" rows={3} maxlength={3000} defaultValue={editing ? saved?.impact : ''} disabled={apiBusy} required placeholder="E.g. We expect to arrive two hours late."/></Field></div>
         </>}
-        <DisruptionEvidence key={`${saved?.id || 'draft'}-${evidenceRevision.value}`} ref={reportEvidence} class="sm:col-span-2" reportId={saved?.id} references={saved?.evidence}
-          editable={evidenceEditable} retainFiles={linked} busy={apiBusy} files={selectedEvidenceFiles} onUpdate:files={setSelectedEvidenceFiles}/>
+        {saved && !editing && <div class="flex flex-wrap gap-2 sm:col-span-2">
+          {evidenceEditable && <Button kind="secondary" disabled={unavailable} onClick={() => updateWrittenEvidence(saved)}>Update written evidence</Button>}
+          {!saved.resolved && <Button kind="secondary" disabled={unavailable} onClick={() => confirm(
+            'Mark disruption resolved?', 'The report and its case history will be retained.', 'Mark resolved',
+            () => void changeReport(saved, 'resolve'),
+          )}>Mark resolved</Button>}
+          {!linked && <Button kind="secondary" disabled={unavailable} onClick={() => confirm(
+            'Delete unused report?', 'The report and its evidence files will be removed.', 'Delete report',
+            () => void changeReport(saved, 'delete'),
+          )}>Delete unused report</Button>}
+        </div>}
+        <DisruptionEvidence class="sm:col-span-2" reportId={saved?.id} references={saved?.evidence} refresh={evidenceRevisions.value[draftKey]}
+          editable={evidenceEditable} retainFiles={linked} busy={unavailable} files={attachments}
+          onUpdate:files={files => { evidenceDrafts.value[draftKey] = files }}
+          onRemoving={active => { evidenceRemovals.value += active ? 1 : -1 }}/>
         <div class="flex flex-wrap gap-2 sm:col-span-2">
-          {!saved?.resolved && (!linked || evidenceEditable) && <Button type="submit" disabled={apiBusy || !!reportEvidence.value?.removing || (linked && !selectedEvidenceFiles.length)}>
+          {!saved?.resolved && (!linked || evidenceEditable) && <Button type="submit" disabled={unavailable || (linked && !attachments.length)}>
             {apiBusy ? 'Saving report…' : linked ? 'Save added evidence' : editing ? 'Save corrections and select bookings' : 'Save report and select bookings'} <Icon name="arrow" size={16}/>
           </Button>}
           {editing && <Button kind="secondary" disabled={apiBusy} onClick={() => { editingReportId.value = ''; reportLocation.value = '' }}>Cancel edit</Button>}
         </div>
-      </form></div>;
+      </form>;
+  }
+
+  function roadDisruptions() {
+    const filtered = reports.find(entry => entry.id === reportFilter.value)
+    const unavailable = apiBusy || !!evidenceRemovals.value
+    return <div class="portal-stack">
+      {portalPageHeading('Report road disruption', 'Tell your coordinator what happened and how it affects your arrival.',
+        !!reports.length && <div class="disruption-controls">
+          <div class="disruption-filter"><Field label="Saved disruption reports">
+            <select class={input} value={filtered?.id || ''} disabled={unavailable} onChange={event => {
+              const id = (event.currentTarget as HTMLSelectElement).value
+              const selectedReport = reports.find(entry => entry.id === id)
+              if (selectedReport) selectReport(selectedReport)
+              else reportFilter.value = ''
+            }}>
+              <option value="">All disruptions</option>
+              {reports.map(entry => <option key={entry.id} value={entry.id}>{entry.type} · {entry.place}{entry.resolved ? ' · Resolved' : ''}</option>)}
+            </select>
+          </Field></div>
+          <Button kind="secondary" disabled={unavailable} onClick={() => {
+            startNewReport.value = !startNewReport.value
+            reportFilter.value = ''
+            editingReportId.value = ''
+            reportLocation.value = ''
+          }}>{startNewReport.value ? 'Cancel new report' : 'Start a new report'}</Button>
+        </div>)}
+      {(startNewReport.value || !reports.length) && disruptionReportForm(null)}
+      {(filtered ? [filtered] : reports).map(entry => disruptionReportForm(entry))}
+    </div>
   }
 
   function createCaseView() {
@@ -1944,25 +1986,30 @@ export default defineComponent({
   }
 
   function caseQueue(mode: "tourist" | "coordinator" | "admin", title: string) {
-    const filtered = cases;
-    const focused = filtered.find(c => c.id === activeCase?.id);
+    const groups = { Pending: [] as Case[], Withdrawn: [] as Case[], Successful: [] as Case[], 'Other closed cases': [] as Case[] }
+    for (const entry of cases) groups[caseGroup(entry)].push(entry)
     return <div class="portal-stack">
       {portalPageHeading(title, mode === 'coordinator' ? 'Review deadlines and work through requests assigned to you.' : 'Track the next step and separate booking outcomes.',
         mode === 'tourist' && <Button onClick={() => navigate(report ? 'Create coordination case' : 'Road disruptions')}>New coordination case</Button>)}
-      {!filtered.length ? <div class={`${panel} grid gap-3`}>
+      {!cases.length ? <div class={`${panel} grid gap-3`}>
         <Title text={mode === 'tourist' ? 'Report a disruption and link your verified reservations to get started.' : 'Cases will appear here as tourists submit reports and coordinators are assigned.'}>No cases yet</Title>
         {mode === 'tourist' && <div><Button onClick={() => navigate('Road disruptions')}>Report road disruption</Button></div>}
       </div> : <div class="portal-record-layout">
-        <ul class="portal-record-list" aria-label="Case list">
-          {filtered.map(c => <li key={c.id}><button type="button" aria-pressed={focused?.id === c.id} onClick={() => setCaseId(c.id)} class="portal-record-row">
+        <div class="portal-case-groups" role="group" aria-label="Case list">
+          {Object.entries(groups).map(([name, entries]) => entries.length > 0 && <section class="portal-case-group" aria-label={`${name} cases`} key={name}>
+            <h2>{name}</h2>
+            <ul class="portal-record-list">
+              {entries.map(c => <li key={c.id}><button type="button" aria-pressed={activeCase?.id === c.id} onClick={() => setCaseId(c.id)} class="portal-record-row">
             <span class="portal-record-reference">{c.displayId || c.id}</span>
             <strong>{c.report.type}</strong>
             <span class="portal-record-subtitle">{c.items.length} affected {c.items.length === 1 ? 'booking' : 'bookings'}</span>
             <span class="portal-record-subtitle">{localTime(c.deadline)}</span>
             <span class="portal-statuses"><Badge>{caseStatus(c)}</Badge>{c.dispute && !c.resolution && <Badge>Payout on hold</Badge>}</span>
-          </button></li>)}
-        </ul>
-        {focused ? caseDetail(mode) : <Note>Select a case to view its details.</Note>}
+              </button></li>)}
+            </ul>
+          </section>)}
+        </div>
+        {activeCase ? caseDetail(mode) : <Note>Select a case to view its details.</Note>}
       </div>}
     </div>;
   }
@@ -2072,7 +2119,7 @@ export default defineComponent({
         <h2>Availability and payout readiness</h2>
         <div class="flex flex-wrap gap-2">
           <Badge tone={availability[coordinatorName] !== false ? 'green' : 'amber'}>{availability[coordinatorName] !== false ? 'Available' : 'Unavailable'}</Badge>
-          <Badge tone={payoutReady[coordinatorName] ? 'green' : 'amber'}>{payoutReady[coordinatorName] ? 'Payout ready' : 'Payout details pending'}</Badge>
+          <Badge tone={payoutReady[coordinatorName] ? 'green' : 'amber'}>{payoutReady[coordinatorName] ? 'Payout ready' : 'Payout readiness pending'}</Badge>
         </div>
       </section>
     </div>
@@ -2416,6 +2463,7 @@ export default defineComponent({
                   navigate('Profile')
                   void nextTick(() => document.getElementById('portal-profile')?.focus({ preventScroll: true }))
                 }}><Icon name="users" size={17}/>Profile</a>
+              <button type="button" class="portal-nav-link portal-nav-sign-out" onClick={() => void signOut()}><Icon name="signOut" size={17}/>Sign Out</button>
             </nav>
           </div>
         </aside>
@@ -2425,7 +2473,6 @@ export default defineComponent({
               <p class="portal-page-location">{view}</p>
               <div class="flex shrink-0 items-center gap-2">
                 {session.user && <PortalNotifications key={session.user.id}/>}
-                <div class="portal-sign-out"><Button kind="secondary" onClick={() => void signOut()}><Icon name="signOut" size={17}/>Sign out</Button></div>
               </div>
             </div>
           </header>

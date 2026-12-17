@@ -131,12 +131,13 @@ test('tourist can update, resolve, and delete an unused disruption report', asyn
   await prepare(page, 'TOURIST')
   const report = { id: reportId, type: 'FLAT_TIRE', occurredAt: '2026-12-15T00:00:00Z',
     location: 'Ampayon', impact: 'Delayed arrival', evidence: 'Initial reference', resolvedAt: null as string | null }
+  const other = { ...report, id: 'other-report', location: 'Bading', impact: 'Road closed' }
   const path = `/disruptions/${reportId}`
   let deleted = false
   await page.route('**/api/ag/disruptions**', route => {
     const request = route.request()
     const resource = new URL(request.url()).pathname.slice('/api/ag'.length)
-    if (resource === '/disruptions') return route.fulfill({ json: deleted ? [] : [report] })
+    if (resource === '/disruptions') return route.fulfill({ json: deleted ? [other] : [report, other] })
     if (resource === path + '/files') return route.fulfill({ json: [] })
     if (resource === path + '/evidence') {
       expect(request.method()).toBe('PATCH')
@@ -153,17 +154,57 @@ test('tourist can update, resolve, and delete an unused disruption report', asyn
     return route.fulfill({ json: { id: reportId, deleted: true } })
   })
   await page.goto('/workspace/road-disruptions')
+  const selector = page.getByLabel('Saved disruption reports')
+  await expect(selector).toHaveValue('')
+  await expect(page.getByRole('form', { name: 'Disruption report at Bading' })).toBeVisible()
+  await selector.selectOption(report.id)
+  await expect(page.getByRole('form', { name: 'Disruption report at Bading' })).toHaveCount(0)
   await page.getByRole('button', { name: 'Update written evidence' }).click()
   await page.getByLabel('Evidence reference or explanation').fill('Traffic desk report')
   await page.getByRole('button', { name: 'Record decision' }).click()
+  await expect(page.getByText('Traffic desk report')).toBeHidden()
+  await page.getByRole('button', { name: 'Show private evidence' }).click()
   await expect(page.getByText('Traffic desk report')).toBeVisible()
   await page.getByRole('button', { name: 'Mark resolved' }).click()
   await page.getByRole('dialog').getByRole('button', { name: 'Mark resolved' }).click()
-  await expect(page.getByLabel('Saved disruption reports').locator('option:checked')).toContainText('Resolved')
+  await expect(selector.locator('option:checked')).toContainText('Resolved')
   await page.getByRole('button', { name: 'Delete unused report' }).click()
   await page.getByRole('dialog').getByRole('button', { name: 'Delete report' }).click()
   await expect(page.getByText('Disruption report deleted.')).toBeVisible()
-  await expect(page.getByLabel('Saved disruption reports')).toHaveCount(0)
+  await expect(selector).toHaveValue('')
+  await expect(page.getByRole('form', { name: 'Disruption report at Bading' })).toBeVisible()
+})
+
+test('coordination cases and disruption reports show their case outcomes', async ({ page }) => {
+  await prepare(page, 'TOURIST')
+  const reports = ['Pending', 'Withdrawn', 'Successful', 'Rejected'].map((status, index) => ({
+    id: `report-${index}`, type: 'FLAT_TIRE', location: `${status} location`, occurredAt: '2026-12-15T00:00:00Z', impact: 'Delayed arrival',
+  }))
+  const rows = ['SUBMITTED', 'CANCELLED', 'COMPLETED', 'REJECTED'].map((status, index) => ({
+    id: `${index}0000000-case`, status, report: reports[index],
+    items: [{ id: `request-${index}`, status: index === 2 ? 'CONFIRMED' : 'PENDING', action: 'RESCHEDULE', bookingId: booking.id }],
+  }))
+  await page.route('**/api/ag/**', route => {
+    const path = new URL(route.request().url()).pathname.slice('/api/ag'.length)
+    if (path === '/disruptions') return route.fulfill({ json: reports })
+    if (path === '/cases') return route.fulfill({ json: rows })
+    const row = rows.find(entry => path === '/cases/' + entry.id)
+    if (row) return route.fulfill({ json: row })
+    if (path === '/cases/00000000-case/history') return route.fulfill({ json: {
+      linkedCaseIncidentUpdateCaseId: [{ note: 'Alternate road reopened', createdAt: '2026-12-15T01:00:00Z' }],
+    } })
+    return route.fallback()
+  })
+  await page.goto('/workspace/coordination-cases')
+  for (const [index, group] of ['Pending', 'Withdrawn', 'Successful', 'Other closed cases'].entries()) {
+    await expect(page.getByRole('region', { name: `${group} cases`, exact: true })).toContainText(`AB-${index}0000000`)
+  }
+  await page.getByRole('navigation').getByRole('button', { name: 'Road disruptions', exact: true }).click()
+  for (const report of reports) {
+    const form = page.getByRole('form', { name: `Disruption report at ${report.location}` })
+    await expect(form.getByRole('list', { name: 'Linked coordination cases' })).toContainText(report.location.split(' ')[0]!)
+  }
+  await expect(page.getByRole('form', { name: 'Disruption report at Pending location' })).toContainText('Alternate road reopened')
 })
 
 async function prepare(page: Page, role?: string) {
@@ -177,6 +218,7 @@ async function prepare(page: Page, role?: string) {
   let submittedItems: Record<string, unknown>[] = []
   let assigned = false
   let picture: Buffer | undefined
+  let payoutReady = true
   const evidence = new Map<string, { id: string; fileName: string; mimeType: string; bytes: Buffer }>()
   let user = { ...account, role: role ?? account.role, branch: role === 'PROVIDER' ? provider : null }
   await page.route('**/api/ag/**', async route => {
@@ -197,7 +239,13 @@ async function prepare(page: Page, role?: string) {
     if (path === '/health') return route.fulfill({ json: { demoMode: true, paymentMode: 'simulated' } })
     if (path === '/providers') return route.fulfill({ json: [provider] })
     if (path === '/bookings') return route.fulfill({ json: [booking] })
-    if (path === '/coordinator/profile') return route.fulfill({ json: { available: true, payoutReady: true } })
+    if (path === '/coordinator/profile') {
+      if (method === 'PATCH') {
+        expect(request.postDataJSON()).toEqual({ available: true, payoutReady: false, providerAffiliations: [] })
+        payoutReady = false
+      }
+      return route.fulfill({ json: { available: true, payoutReady } })
+    }
     if (path === '/agreements/me/current') return route.fulfill({ json: { role, version: 'v1.2', terms: { Privacy: 'Keep case evidence private.' } } })
     if (path === '/users/me/profile-picture') {
       expect(request.headers().authorization).toBe('Bearer workspace-token')
@@ -308,7 +356,9 @@ for (const [role, route, portal, heading, links] of [
     await page.goto(role === 'PROVIDER' ? '/workspace/branch-profile' : '/workspace/' + route)
     await expect(page).toHaveURL(new RegExp(`/workspace/${route}$`))
     const nav = page.getByRole('navigation', { name: portal + ' navigation' })
-    await expect(nav.getByRole('button')).toHaveText([...links])
+    await expect(nav.getByRole('button')).toHaveText([...links, 'Sign Out'])
+    await expect(nav.locator('.portal-nav-link').nth(links.length)).toHaveText('Profile')
+    await expect(nav.locator('.portal-nav-link').last()).toHaveText('Sign Out')
     const header = page.getByRole('banner')
     const sidebar = page.getByRole('complementary')
     await expect(sidebar.getByRole('img', { name: 'AgianButuan' })).toHaveAttribute('src', '/agianbutuan-wordmark.png')
@@ -349,7 +399,7 @@ for (const [role, route, portal, heading, links] of [
     await openMenu.click()
     await expect(sidebar.getByRole('button', { name: 'Close navigation' })).toHaveAttribute('aria-expanded', 'true')
     await expect(accountSummary.getByText(account.email, { exact: true })).toBeVisible()
-    await expect(nav.getByRole('button')).toHaveText([...links])
+    await expect(nav.getByRole('button')).toHaveText([...links, 'Sign Out'])
     await page.keyboard.press('Escape')
     await expect(nav).toBeHidden()
     await expect(openMenu).toBeFocused()
@@ -371,20 +421,22 @@ for (const [role, route, portal, heading, links] of [
     await expect(header.getByRole('button', { name: 'Public home' })).toHaveCount(0)
 
     const editProfile = profile.getByRole('button', { name: 'Edit personal details' })
-    await expect(editProfile).toHaveAttribute('aria-expanded', 'false')
-    await expect(profile.getByLabel('Full name')).toBeHidden()
+    const fullName = profile.getByLabel('Full name')
+    await expect(fullName).toBeVisible()
+    await expect(fullName).toHaveValue(account.name)
+    await expect(fullName).toHaveAttribute('readonly', '')
     await editProfile.click()
-    await expect(profile.getByRole('button', { name: 'Hide personal details' })).toHaveAttribute('aria-expanded', 'true')
-    await expect(profile.getByLabel('Full name')).toHaveValue(account.name)
+    await expect(fullName).toBeEditable()
+    await expect(profile.getByLabel('Email address')).toHaveAttribute('readonly', '')
     if (role === 'TOURIST') {
       await profile.getByLabel('Full name').fill('Mia Garcia Santos')
       await expect(profile.getByLabel('Phone number')).toHaveCount(0)
       await profile.getByRole('button', { name: 'Save profile' }).click()
       await expect(profile.getByRole('status')).toHaveText('Profile settings saved.')
       await expect(profile.getByRole('region', { name: 'Profile picture' }).getByText('Mia Garcia Santos')).toBeVisible()
-    }
-    await profile.getByRole('button', { name: 'Hide personal details' }).click()
-    await expect(profile.getByLabel('Full name')).toBeHidden()
+    } else await profile.getByRole('button', { name: 'Cancel edit' }).click()
+    await expect(fullName).toBeVisible()
+    await expect(fullName).toHaveAttribute('readonly', '')
     const edit = profile.getByRole('button', { name: 'Change profile picture' })
     const portrait = profile.getByRole('img', { name: 'Your profile picture' })
     const dialog = page.getByRole('dialog', { name: 'Edit profile picture' })
@@ -402,7 +454,7 @@ for (const [role, route, portal, heading, links] of [
     await expect(dialog).toBeHidden()
     await expect(portrait).toHaveCount(0)
 
-    await expect(profile.getByRole('heading', { name: 'Payment details' })).toHaveCount(role === 'COORDINATOR' ? 1 : 0)
+    await expect(profile.getByRole('heading', { name: 'Payment details' })).toHaveCount(0)
     if (role !== 'ADMIN') {
       await profile.getByRole('button', { name: 'Terms and Agreement' }).click()
       const terms = page.getByRole('dialog', { name: 'Terms and Agreement' })
@@ -419,7 +471,8 @@ for (const [role, route, portal, heading, links] of [
       await expect(page.getByText('No confirmed test payments yet.')).toBeVisible()
     }
 
-    await header.getByRole('button', { name: 'Sign out', exact: true }).click()
+    await openMenu.click()
+    await nav.getByRole('button', { name: 'Sign Out', exact: true }).click()
     await expect(page).toHaveURL(/\/login$/)
     await expect(page.getByRole('heading', { name: 'WELCOME!', exact: true })).toBeVisible()
     expect(await page.evaluate(() => sessionStorage.getItem('agianbutuan-token'))).toBeNull()
@@ -575,28 +628,22 @@ for (const role of ['COORDINATOR', 'PROVIDER'] as const) {
       const commission = page.getByRole('region', { name: 'Payout and commission' })
       await expect(commission.getByText('₱4.50', { exact: true })).toBeVisible()
       await expect(commission.getByText('₱40.50', { exact: true })).toBeVisible()
-      await page.getByRole('navigation').getByRole('link', { name: 'Profile', exact: true }).click()
-      const payout = page.getByRole('region', { name: 'Payment details', exact: true })
-      const editPayout = payout.getByRole('button', { name: 'Edit payout details' })
-      await expect(payout.getByLabel('Payout method')).toBeHidden()
+      const nav = page.getByRole('navigation')
+      await nav.getByRole('link', { name: 'Profile', exact: true }).click()
       await page.getByRole('button', { name: 'Edit personal details' }).click()
-      await expect(page.getByLabel('Full name')).toBeVisible()
-      await editPayout.click()
-      await expect(page.getByLabel('Full name')).toBeHidden()
-      await expect(payout.getByLabel('Payout method').locator('option')).toHaveText(['Select a method', 'GCash', 'Maya (PayMaya)', 'Bank transfer', 'Other'])
-      await payout.getByLabel('Payout method').selectOption('Other')
-      await expect(payout.getByLabel('Payment service')).toBeVisible()
-      await payout.getByLabel('Payout method').selectOption('GCash')
-      await payout.getByLabel('Account name').fill('Sample Coordinator')
-      await payout.getByLabel('Account number').fill('09000000000')
-      await payout.getByLabel('QR code (optional)').setInputFiles({ name: 'sample-qr.png', mimeType: 'image/png', buffer: profilePicture })
-      await payout.getByRole('button', { name: 'Save payout details' }).click()
-      await expect(payout.getByRole('status')).toHaveText('Payout details saved in this tab.')
+      await expect(page.getByLabel('Full name')).toBeEditable()
+      await page.getByRole('button', { name: 'Cancel edit' }).click()
+      await expect(page.getByLabel('Full name')).toHaveAttribute('readonly', '')
+      await nav.getByRole('button', { name: 'Availability', exact: true }).click()
+      await expect(page).toHaveURL(/\/workspace\/availability$/)
+      const readiness = page.getByLabel('Ready to receive test payouts')
+      await expect(readiness).toBeChecked()
+      await readiness.uncheck()
+      await page.getByRole('button', { name: 'Save availability' }).click()
+      await expect(page.getByText('Availability, payout readiness, and affiliations saved.')).toBeVisible()
       await page.reload()
-      await editPayout.click()
-      await expect(payout.getByLabel('Account number')).toHaveValue('09000000000')
-      await expect(payout.getByRole('img', { name: 'Payout QR code preview' })).toBeVisible()
-      await page.getByRole('navigation').getByRole('button', { name: 'Assigned cases' }).click()
+      await expect(readiness).not.toBeChecked()
+      await nav.getByRole('button', { name: 'Assigned cases' }).click()
     } else {
       await page.goto('/workspace/requests')
     }
@@ -836,11 +883,13 @@ test('My bookings keeps past schedules and removed bookings in history without i
   await expect(history.getByText(cancelled.serviceName, { exact: true })).toBeVisible()
 
   await upcomingCard.getByRole('button', { name: 'Remove from active bookings' }).click()
+  await expect(page.getByText('Booking moved to history in this browser.', { exact: true })).toBeVisible()
   await expect(summary).toHaveText('Booking history (3)')
   await page.reload()
   await expect(summary).toHaveText('Booking history (3)')
   await summary.click()
   await history.getByRole('button', { name: 'Restore booking' }).click()
+  await expect(page.getByText('Booking restored to the active list in this browser.', { exact: true })).toBeVisible()
   await expect(upcomingCard).toBeVisible()
   await expect(history.getByText(upcoming.serviceName, { exact: true })).toHaveCount(0)
 
@@ -889,7 +938,7 @@ test('the case picker shows verified bookings and explains why a booking is unav
   await expect(page.getByRole('button', { name: 'Create coordination case', exact: true })).toBeEnabled()
   await lockedCard.getByRole('button', { name: /View case AB-/ }).click()
   await expect(page).toHaveURL(/\/workspace\/coordination-cases$/)
-  await expect(page.getByRole('list', { name: 'Case list' }).getByRole('button', { pressed: true })).toContainText('AB-01B19760')
+  await expect(page.getByRole('region', { name: 'Pending cases' }).getByRole('button', { pressed: true })).toContainText('AB-01B19760')
 })
 
 test('tourists can correct a saved disruption and carry its evidence into the case', async ({ page }) => {
@@ -940,6 +989,11 @@ test('tourists can correct a saved disruption and carry its evidence into the ca
   await page.getByRole('button', { name: 'Edit details' }).click()
   await page.getByLabel('Road or nearby landmark').fill('Corrected landmark')
   await page.getByLabel('How does this affect your arrival?').fill('Revised arrival estimate')
+  await page.getByRole('button', { name: 'Show private evidence' }).click()
+  await page.getByRole('button', { name: 'Open preview of road.png' }).click()
+  const preview = page.getByRole('dialog', { name: 'road.png' })
+  await expect(preview.getByRole('img', { name: 'road.png' })).toBeVisible()
+  await preview.getByRole('button', { name: 'Close image preview' }).click()
   await page.getByLabel('Add evidence (optional)').setInputFiles({ name: pdf.fileName, mimeType: pdf.mimeType, buffer: pdf.body })
   await page.getByRole('button', { name: 'Save corrections and select bookings' }).click()
   await expect(page.getByText(/Retry or remove the files that did not upload/)).toBeVisible()
@@ -947,6 +1001,7 @@ test('tourists can correct a saved disruption and carry its evidence into the ca
   await page.getByRole('button', { name: 'Save report and select bookings' }).click()
   await expect(page).toHaveURL(/\/workspace\/create-coordination-case$/)
   await expect(page.getByText('Revised arrival estimate', { exact: true })).toBeVisible()
+  await page.getByRole('button', { name: 'Show private evidence' }).click()
   await expect(page.getByRole('img', { name: 'Preview of road.png' })).toBeVisible()
   await expect(page.getByRole('button', { name: 'Download notice.pdf' })).toBeVisible()
   await expect(page.getByText('Dispatcher reference', { exact: true })).toBeVisible()
@@ -976,6 +1031,8 @@ test('saving the report opens booking selection and leaves assignment as a separ
   await page.getByLabel('Street or landmark (optional)').fill('Agusan–Butuan Highway')
   await page.getByLabel('How does this affect your arrival?').fill('The bus broke down. We will arrive two hours late.')
   const evidenceInput = page.getByLabel('Add evidence (optional)')
+  await expect(evidenceInput).toBeHidden()
+  await page.getByRole('button', { name: 'Show private evidence' }).click()
   await evidenceInput.setInputFiles({ name: 'incorrect.png', mimeType: 'image/png', buffer: profilePicture })
   await expect(page.getByRole('img', { name: 'Preview of incorrect.png' })).toBeVisible()
   await page.getByRole('button', { name: 'Remove incorrect.png' }).click()
@@ -987,6 +1044,7 @@ test('saving the report opens booking selection and leaves assignment as a separ
   expect(api.report()?.location).toBe('Agusan–Butuan Highway, Ampayon, City of Butuan, Region XIII (Caraga)')
   expect(api.evidence()).toEqual(['road.png'])
   await page.getByRole('button', { name: 'Road disruptions', exact: true }).click()
+  await page.getByRole('button', { name: 'Show private evidence' }).click()
   await expect(page.getByRole('img', { name: 'Preview of road.png' })).toBeVisible()
   await page.getByRole('button', { name: 'Remove road.png' }).click()
   await expect(page.getByRole('img', { name: 'Preview of road.png' })).toHaveCount(0)
@@ -999,6 +1057,7 @@ test('saving the report opens booking selection and leaves assignment as a separ
   await page.getByLabel('Preferences (optional)').fill('After 5 PM')
   await page.getByRole('button', { name: 'Create coordination case', exact: true }).click()
   await expect(page.getByRole('heading', { name: 'Coordination cases', exact: true })).toBeVisible()
+  await page.getByRole('button', { name: 'Show private evidence' }).click()
   await expect(page.getByRole('img', { name: 'Preview of replacement.png' })).toBeVisible()
   expect(api.assigned()).toBe(false)
   await page.getByRole('button', { name: 'Assign coordinator', exact: true }).click()
@@ -1046,7 +1105,7 @@ test('a tourist sees the exact provider offer only after the coordinator present
   await expect(page.getByRole('button', { name: 'Decline offer', exact: true })).toBeVisible()
 })
 
-test('registration combines name fields and hands off to the shared verification layout', async ({ page }) => {
+test('registration uses one full name and hands off to the shared verification layout', async ({ page }) => {
   const verificationToken = 'a'.repeat(64)
   const renewedToken = 'b'.repeat(64)
   let verified = false
@@ -1076,9 +1135,8 @@ test('registration combines name fields and hands off to the shared verification
   await expect(page.getByRole('checkbox', { name: 'I accept the terms and agreement' })).toBeEnabled()
   await expect(page.getByRole('img', { name: 'AgianButuan' })).toHaveAttribute('src', '/agianbutuan-wordmark.png')
   await expect(page.getByRole('button', { name: 'Create account', exact: true })).toHaveCSS('background-color', 'rgb(22, 68, 91)')
-  await page.getByLabel('Last Name', { exact: true }).fill('Santos')
-  await page.getByLabel('First Name', { exact: true }).fill('Mia')
-  await expect(page.getByLabel('Middle Name', { exact: true })).toHaveCount(0)
+  await page.getByLabel('Full name', { exact: true }).fill(account.name)
+  await expect(page.getByLabel(/^(first|middle|last) name$/i)).toHaveCount(0)
   await expect(page.getByRole('heading', { name: 'Review and agree' })).toHaveCount(0)
   const terms = page.getByRole('button', { name: 'terms and agreement' })
   await terms.click()
@@ -1132,13 +1190,47 @@ test('provider registration can retry loading Butuan barangays', async ({ page }
     return route.fulfill({ json: { role, version: 'v1', terms: {} } })
   })
   await page.goto('/register')
-  await page.getByRole('radio', { name: 'Tourism service provider' }).check()
+  await page.getByRole('radio', { name: 'Tourism Service Provider', exact: true }).check()
   await expect(page.getByRole('alert')).toContainText('Butuan barangays could not load')
   await expect(page.getByRole('combobox', { name: 'Barangay', exact: true })).toBeDisabled()
   await page.getByRole('button', { name: 'Retry loading barangays' }).click()
   await expect(page.getByRole('combobox', { name: 'Barangay', exact: true })).toBeEnabled()
   await page.getByRole('combobox', { name: 'Barangay', exact: true }).selectOption('Ampayon')
   await expect(page.getByText('Ampayon, City of Butuan, Agusan del Norte, Region XIII (Caraga)')).toBeVisible()
+})
+
+test('coordinator sign up and assessment submit together on one page', async ({ page }) => {
+  const assessment = Array.from({ length: 10 }, (_, index) => ({ question: `Question ${index + 1}`, choices: ['First answer', 'Second answer'] }))
+  let submitted = false
+  await page.route('**/api/ag/**', route => {
+    const url = new URL(route.request().url())
+    if (url.pathname.endsWith('/agreements/current')) {
+      return route.fulfill({ json: { role: url.searchParams.get('role'), version: 'v1', terms: {} } })
+    }
+    if (url.pathname.endsWith('/assessment')) return route.fulfill({ json: assessment })
+    if (url.pathname.endsWith('/auth/register')) {
+      expect(route.request().postDataJSON()).toMatchObject({
+        name: 'Mia Santos', role: 'COORDINATOR', applicationNote: 'Local travel experience', answers: Array(10).fill(1),
+      })
+      submitted = true
+      return route.fulfill({ json: { delivered: true } })
+    }
+    return route.fulfill({ json: {} })
+  })
+  await page.goto('/register')
+  await page.getByRole('radio', { name: 'Booking Coordinator', exact: true }).check()
+  await expect(page.locator('form > section h2')).toHaveText(['Sign up details', 'Coordinator assessment'])
+  await page.getByLabel('Full name', { exact: true }).fill('Mia Santos')
+  await page.getByLabel('Email address').fill(account.email)
+  await page.getByLabel('Password', { exact: true }).fill('classroom-test-password')
+  const questions = page.getByRole('region', { name: 'Coordinator assessment' }).getByRole('combobox')
+  await expect(questions).toHaveCount(10)
+  for (const question of await questions.all()) await question.selectOption({ label: 'Second answer' })
+  await page.getByLabel('Application background').fill('Local travel experience')
+  await page.getByRole('checkbox', { name: 'I accept the terms and agreement' }).check()
+  await page.getByRole('button', { name: 'Create account', exact: true }).click()
+  await expect(page).toHaveURL(/\/verify\?/)
+  expect(submitted).toBe(true)
 })
 
 test('professional registration submits only the images kept by the applicant', async ({ page }) => {
@@ -1160,7 +1252,8 @@ test('professional registration submits only the images kept by the applicant', 
     return route.fulfill({ json: [] })
   })
   await page.goto('/register')
-  await page.getByRole('radio', { name: 'Tourism service provider' }).check()
+  await page.getByRole('radio', { name: 'Tourism Service Provider', exact: true }).check()
+  await expect(page.locator('form > section h2')).toHaveText(['Sign up details', 'Branch details'])
   await page.getByLabel('Branch name').fill('Sample Branch')
   const location = page.getByRole('group', { name: 'Branch location', exact: true })
   await expect(location.getByRole('button', { name: 'Enter address directly' })).toHaveCount(0)
@@ -1171,8 +1264,8 @@ test('professional registration submits only the images kept by the applicant', 
   await barangay.selectOption('Doongan')
   await location.getByLabel('Street or landmark (optional)').fill('Main Street')
   await page.getByRole('radio', { name: 'Tourist', exact: true }).check()
-  await expect(page.getByLabel('First Name', { exact: true })).toBeVisible()
-  await page.getByRole('radio', { name: 'Tourism service provider' }).check()
+  await expect(page.getByLabel('Full name', { exact: true })).toBeVisible()
+  await page.getByRole('radio', { name: 'Tourism Service Provider', exact: true }).check()
   await expect(barangay).toHaveValue('Doongan')
   await expect(location.getByLabel('Street or landmark (optional)')).toHaveValue('Main Street')
   await page.getByLabel('Contact', { exact: true }).fill('branch@example.test')
@@ -1200,21 +1293,19 @@ test('professional registration submits only the images kept by the applicant', 
   ])
   await page.getByRole('button', { name: 'Remove remove.png', exact: true }).click()
   await expect(page.getByRole('list', { name: 'Selected supporting images' })).toHaveText('keep.png')
-  await page.getByRole('button', { name: 'Continue', exact: true }).click()
-  await page.getByRole('button', { name: 'Back to branch details', exact: true }).click()
-  await expect(barangay).toHaveValue('Doongan')
-  await page.getByRole('button', { name: 'Continue', exact: true }).click()
+  await expect(page.getByRole('button', { name: 'Continue', exact: true })).toHaveCount(0)
   await expect(page.getByLabel('Last Name', { exact: true })).toHaveCount(0)
   await expect(page.getByLabel('First Name', { exact: true })).toHaveCount(0)
+  await page.getByLabel('Provider Representative Full Name', { exact: true }).fill('Mia Santos')
   await page.getByLabel('Email address', { exact: true }).fill(account.email)
   await page.getByLabel('Password', { exact: true }).fill('classroom-test-password')
   await page.getByRole('checkbox', { name: 'I accept the terms and agreement' }).check()
   await page.getByRole('button', { name: 'Create account', exact: true }).click()
   await expect(page.getByLabel('Verification code')).toBeVisible()
   expect(submission).toMatchObject({
-    name: 'Sample Branch', role: 'PROVIDER', applicationNote: 'Local hosting experience',
+    name: 'Mia Santos', role: 'PROVIDER', applicationNote: 'Local hosting experience',
     branch: {
-      barangay: 'Doongan', address: 'Main Street, Doongan, City of Butuan, Agusan del Norte, Region XIII (Caraga)', category: 'ACCOMMODATION',
+      name: 'Sample Branch', barangay: 'Doongan', address: 'Main Street, Doongan, City of Butuan, Agusan del Norte, Region XIII (Caraga)', category: 'ACCOMMODATION',
       supportHours: 'Monday to Saturday, 8 AM to 5 PM', policy: 'Rescheduling depends on availability.',
     },
   })

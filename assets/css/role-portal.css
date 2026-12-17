@@ -234,6 +234,9 @@
 .role-portal .portal-nav-profile {
   border-top-color: rgb(189 213 223 / .18);
 }
+.role-portal :is(.portal-nav-profile, .portal-nav-sign-out) { grid-column: 1 / -1; }
+.role-portal .portal-case-groups, .role-portal .portal-case-group { display: grid; gap: 10px; min-width: 0; align-content: start; }
+.role-portal .portal-case-group h2 { margin: 0; color: var(--color-navy); font-size: .94rem; font-weight: 800; }
 
 .role-portal .portal-nav-link[aria-current] {
   border-color: #40859d;
@@ -685,6 +688,8 @@
 }
 
 .role-portal .portal-record-layout { align-items: start; }
+.role-portal .disruption-controls { display: flex; flex-wrap: wrap; justify-content: flex-end; align-items: end; gap: 10px; margin-inline-start: auto; }
+.role-portal .disruption-filter { width: min(320px, 100%); }
 .role-portal .portal-case-summary h2 { font-size: clamp(1.25rem, 1.08rem + .65vw, 1.65rem); }
 .role-portal .portal-case-outcomes h2 { font-size: 1.125rem; }
 
@@ -793,7 +798,7 @@
 .role-portal .portal-case-offer { border-radius: var(--portal-control-radius); }
 
 @media (max-width: 1029px) {
-  .role-portal .portal-record-layout > .portal-record-list {
+  .role-portal .portal-record-layout > :is(.portal-record-list, .portal-case-groups) {
     max-height: min(32dvh, 260px);
     overflow-y: auto;
   }
@@ -917,7 +922,6 @@
 }
 
 .role-portal .portal-settings-fields input[readonly] { background: var(--color-page); }
-.role-portal .portal-settings-wide { grid-column: 1 / -1; }
 
 .role-portal .portal-settings-save {
   display: inline-flex;
@@ -1080,7 +1084,6 @@
 
 @media (max-width: 540px) {
   .role-portal .portal-header-row { min-height: 56px; }
-  .role-portal .portal-sign-out button { padding-inline: 8px; white-space: nowrap; }
   .role-portal .portal-stat-arrow { display: none; }
   .role-portal .portal-stat-icon svg { width: 16px; height: 16px; }
   .role-portal .portal-chart-bars { grid-template-columns: minmax(0, 1fr); grid-template-rows: none; align-content: start; margin-top: 16px; gap: 11px; }

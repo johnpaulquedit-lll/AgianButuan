@@ -69,7 +69,7 @@ Open `http://127.0.0.1:3001`. If the local backend uses another port, update `NU
 
 Sign in as your seeded administrator or create a tourist, provider, or coordinator account. Registration opens email confirmation. The local demo fills in the verification code. Providers and coordinators can view their applications in **My profile** while waiting for administrative approval, and use **Check approval status** to refresh access.
 
-Provider registration uses the branch name as the account name and fixes the branch location to City of Butuan, Agusan del Norte, Caraga. Select a barangay and optionally enter a street or landmark.
+Provider registration asks for the representative’s full name before the branch details. Select a Butuan City barangay and optionally enter a street or landmark.
 
 In the hosted-backend workspace, providers can update branch contact details, support hours and booking URL. Administrators have a separate overview and application review, can manage accounts grouped by role on each page, and can publish agreement revisions. Applicants can withdraw pending applications; tourists can edit unassigned cases, withdraw unpaid cases, and correct or withdraw open disputes. The frontend hides restricted staff tools until approval, but the backend must enforce approval and decide whether each action is allowed.
 
@@ -81,7 +81,7 @@ The verification page can request a new code without a password. Requests are li
 
 To register an existing reservation, choose a provider, enter a service name or select a listed service, and provide a booking reference or proof. Tourists can use **View proof files** to manage receipts while the booking is pending. Providers can download the files in **Booking verification** and update a verified reservation's policy when the backend allows it. A booking must retain a reference, proof text, or at least one receipt. The limit is five files per booking and 1 MiB per file.
 
-Report a disruption separately and use **Saved disruption reports** to reopen it, manage evidence, mark it resolved, or delete it if it has no linked case. Create a case later using that report and up to 10 verified reservations, choosing a provider-supported action for each.
+Road disruptions shows all saved reports by default. Use **Saved disruption reports** to focus on one report and **Show private evidence** to open its files. Each report shows its linked case outcomes and incident updates. Create a case using a report and up to 10 verified reservations, choosing a provider-supported action for each.
 
 The landing page and each role's **Provider directory** show approved providers. From the landing page, **Register existing reservation** opens sign-in if needed and selects that provider for a tourist booking.
 
@@ -93,7 +93,7 @@ The landing page and each role's **Provider directory** show approved providers.
 4. The new case remains submitted until the tourist requests a coordinator or an administrator assigns one. Assignment checks availability, workload, agreements and provider affiliations. Coordinators manage affiliations in **Availability**. The case can require administrator review when evidence is missing or submission is late. The tourist reviews the quote, authorizes the coordinator, and uses **Coordination cases** to open Xendit Test Mode checkout or check its status.
 5. In **Requests & messages**, the coordinator opens the case to send each request. The provider opens the request from **Provider requests** to respond. The tourist decides on the offer, the provider confirms an accepted offer, and the coordinator completes the case.
 6. The tourist acknowledges completion or files a dispute from **Coordination cases**. Administrators resolve disputes and record external fee refund references in **Disputes**. They use **Settlements** to manage manual holds and record payout references.
-7. **Profile** provides display name, profile picture, and member agreements. Profile pictures accept JPEG, PNG or WebP up to 1 MiB. The Render backend stores coordinator payout readiness. Payment account details and QR images in **Profile** are browser drafts.
+7. **Profile** provides display name, profile picture, and member agreements. Profile pictures accept JPEG, PNG or WebP up to 1 MiB. **Availability** saves coordinator payout readiness to the Render backend. **My bookings** saves each tourist’s choice to hide or restore a reviewed booking in the current browser.
 
 ## Checks and deployment
 

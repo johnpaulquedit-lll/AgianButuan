@@ -1,7 +1,7 @@
 export const memberRoleLabels = {
   TOURIST: 'Tourist',
-  PROVIDER: 'Tourism service provider',
-  COORDINATOR: 'Booking coordinator',
+  PROVIDER: 'Tourism Service Provider',
+  COORDINATOR: 'Booking Coordinator',
 } as const
 
 export type MemberRole = keyof typeof memberRoleLabels

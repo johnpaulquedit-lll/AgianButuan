@@ -5,7 +5,7 @@ import type { MemberAgreement } from '~/utils/agreements'
 const emit = defineEmits<{ saved: [] }>()
 const session = useSessionStore()
 const name = ref('')
-const editing = ref<'personal' | 'payment' | null>(null)
+const editingPersonalDetails = ref(false)
 const busy = ref(false)
 const error = ref('')
 const status = ref('')
@@ -20,10 +20,6 @@ const termsStatus = ref('')
 const acceptedCurrent = computed(() => !!agreement.value &&
   (session.user?.agreementVersion === agreement.value.version ||
     history.value.some(receipt => receipt.linkAgreementId.version === agreement.value?.version)))
-
-function toggleEditor(section: 'personal' | 'payment') {
-  editing.value = editing.value === section ? null : section
-}
 
 async function openTerms() {
   termsDialog.value?.showModal()
@@ -70,13 +66,19 @@ async function acceptTerms() {
   } finally { accepting.value = false }
 }
 
-watch(() => session.user, user => {
-  name.value = user?.name ?? ''
+watch(() => session.user?.name, displayName => {
+  if (!editingPersonalDetails.value) name.value = displayName ?? ''
 }, { immediate: true })
+
+function togglePersonalDetails() {
+  name.value = session.user?.name ?? ''
+  error.value = status.value = ''
+  editingPersonalDetails.value = !editingPersonalDetails.value
+}
 
 async function save() {
   const accountToken = session.token
-  if (busy.value || !accountToken) return
+  if (!editingPersonalDetails.value || busy.value || !accountToken) return
   error.value = status.value = ''
   const displayName = name.value.trim()
   if (!displayName) {
@@ -87,6 +89,8 @@ async function save() {
   try {
     await session.updateProfile(displayName)
     if (accountToken === session.token) {
+      name.value = session.user?.name ?? displayName
+      editingPersonalDetails.value = false
       status.value = 'Profile settings saved.'
       emit('saved')
     }
@@ -106,21 +110,20 @@ async function save() {
       <section class="portal-profile-group" aria-labelledby="portal-personal-title">
         <div class="portal-settings-header">
           <h3 id="portal-personal-title">Personal details</h3>
-          <button type="button" class="portal-settings-toggle" :aria-expanded="editing === 'personal'" aria-controls="portal-profile-editor" @click="toggleEditor('personal')">
-            {{ editing === 'personal' ? 'Hide personal details' : 'Edit personal details' }}
+          <button type="button" class="portal-settings-toggle" :disabled="busy" @click="togglePersonalDetails">
+            {{ editingPersonalDetails ? 'Cancel edit' : 'Edit personal details' }}
           </button>
         </div>
-        <form v-show="editing === 'personal'" id="portal-profile-editor" class="portal-settings-editor grid gap-4" @submit.prevent="save">
+        <form class="portal-settings-editor grid gap-4" @submit.prevent="save">
           <fieldset class="portal-settings-fields" :disabled="busy">
-            <label>Full name<input v-model="name" class="portal-input" autocomplete="name" maxlength="200" required></label>
+            <label>Full name<input v-model="name" class="portal-input" autocomplete="name" maxlength="200" :readonly="!editingPersonalDetails" required></label>
             <label>Email address<input :value="session.user?.email" class="portal-input" type="email" autocomplete="email" readonly></label>
           </fieldset>
           <p v-if="error" class="text-sm text-red-800" role="alert">{{ error }}</p>
           <p v-if="status" class="text-sm text-green-800" role="status">{{ status }}</p>
-          <div><button type="submit" class="portal-settings-save" :disabled="busy">{{ busy ? 'Saving…' : 'Save profile' }}</button></div>
+          <div v-if="editingPersonalDetails"><button type="submit" class="portal-settings-save" :disabled="busy">{{ busy ? 'Saving…' : 'Save profile' }}</button></div>
         </form>
       </section>
-      <CoordinatorPayoutSettings v-if="session.user?.role === 'COORDINATOR'" :account-id="session.user.id" :editing="editing === 'payment'" @toggle="toggleEditor('payment')" />
       <div v-if="session.user?.role !== 'ADMIN'" class="portal-profile-terms">
         <button type="button" class="portal-settings-toggle" aria-haspopup="dialog" @click="openTerms">
           <FileText :size="17" aria-hidden="true" /> Terms and Agreement

@@ -33,7 +33,7 @@ async function save() {
     const profile = await session.request<Profile>('/coordinator/profile', { method: 'PATCH', body: form })
     if (session.token !== token) return
     emit('saved', profile)
-    status.value = 'Availability and affiliations saved.'
+    status.value = 'Availability, payout readiness, and affiliations saved.'
   } catch (problem) {
     error.value = (problem as Error).message || 'Could not save your availability.'
   } finally { busy.value = false }
@@ -44,7 +44,7 @@ async function save() {
   <form class="grid gap-4 text-sm" @submit.prevent="save">
     <fieldset class="grid gap-3" :disabled="busy">
       <label class="flex items-center gap-2 font-bold"><input v-model="form.available" type="checkbox"> Available for new coordination cases</label>
-      <label class="flex items-center gap-2 font-bold"><input v-model="form.payoutReady" type="checkbox"> Test payout details ready</label>
+      <label class="flex items-center gap-2 font-bold"><input v-model="form.payoutReady" type="checkbox"> Ready to receive test payouts</label>
     </fieldset>
     <fieldset class="grid gap-2" :disabled="busy">
       <legend class="mb-2 font-bold">Provider affiliations</legend>
