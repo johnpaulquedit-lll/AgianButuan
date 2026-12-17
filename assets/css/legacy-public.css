@@ -87,7 +87,7 @@
 :where(.legacy-public) .form-input:focus { border-color: var(--ab-mid); box-shadow: 0 0 0 3px rgba(99,189,231,.16); }
 :where(.legacy-public) .public-site { --ab-corner: 6px; color: #172630; background: var(--ab-page); }
 :where(.legacy-public) .public-site .ab-header { position: sticky; top: 0; z-index: 30; border-bottom: 1px solid var(--ab-line); background: rgba(255,255,255,.96); backdrop-filter: blur(12px); }
-:where(.legacy-public) .ab-container { width: min(100% - 32px, 1200px); margin-inline: auto; }
+:where(.legacy-public) .ab-container { width: calc(100% - clamp(24px, 2.5vw, 48px)); margin-inline: auto; }
 :where(.legacy-public) .ab-logo { display: inline-flex; align-items: center; gap: 10px; color: var(--ab-brand); text-decoration: none; }
 :where(.legacy-public) .ab-logo img { display: block; width: min(154px, 38vw); height: auto; object-fit: contain; }
 :where(.legacy-public) .ab-logo strong { display: block; font-size: 20px; line-height: 1; letter-spacing: -.6px; }
@@ -176,8 +176,7 @@
 :where(.legacy-public) :is(.ab-step, .ab-provider) { background-image: linear-gradient(150deg, #fcfeff, #eaf5f9); }
 :where(.legacy-public) .ab-provider:hover { transform: translateY(-5px); border-color: #B9D2DF; box-shadow: 0 14px 28px rgba(13,46,61,.12); }
 :where(.legacy-public) .ab-provider-image { position: relative; overflow: hidden; }
-:where(.legacy-public) .ab-provider-image img { display: block; width: 100%; height: 132px; object-fit: cover; transition: transform .45s ease; }
-:where(.legacy-public) .ab-provider:hover .ab-provider-image img { transform: scale(1.06); }
+:where(.legacy-public) .ab-provider-image img { display: block; width: 100%; height: 132px; object-fit: contain; }
 :where(.legacy-public) .ab-approved { position: absolute; top: 10px; right: 10px; display: inline-flex; align-items: center; gap: 4px; border: 1px solid rgba(17,117,77,.12); border-radius: var(--ab-corner); padding: 4px 9px; background: #F2FFF8; color: #087443; font-size: 10px; font-weight: 800; }
 :where(.legacy-public) .ab-provider-body { padding: 12px 13px 14px; }
 :where(.legacy-public) .ab-provider-category { margin: 0 0 6px; color: #3157C8; font-size: 11px; font-weight: 700; }
@@ -189,7 +188,9 @@
 :where(.legacy-public) .ab-provider-dialog { width: min(520px, calc(100% - 32px)); max-width: none; max-height: calc(100% - 32px); overflow: auto; margin: auto; border: 0; border-radius: 8px; padding: 0; background: #fff; color: #172630; box-shadow: 0 24px 70px rgba(0,0,0,.24); }
 :where(.legacy-public) .ab-provider-dialog::backdrop { background: rgba(4,25,34,.58); backdrop-filter: blur(3px); }
 :where(.legacy-public) .ab-provider-dialog-image { position: relative; }
-:where(.legacy-public) .ab-provider-dialog-image img { display: block; width: 100%; height: 240px; object-fit: cover; }
+:where(.legacy-public) .ab-provider-dialog-image img { display: block; width: 100%; height: 240px; object-fit: contain; }
+:where(.legacy-public) :is(.ab-provider-image, .ab-provider-dialog-image) img { background: #eaf5fa; }
+:where(.legacy-public) :is(.ab-provider-image, .ab-provider-dialog-image) .ab-provider-logo { padding: 24px; }
 :where(.legacy-public) .ab-provider-dialog-close { position: absolute; top: 12px; right: 12px; display: grid; width: 36px; height: 36px; place-items: center; border: 1px solid rgba(13,46,61,.12); border-radius: var(--ab-corner); background: #fff; color: var(--ab-deep); cursor: pointer; }
 :where(.legacy-public) .ab-provider-dialog-close:hover { background: #EAF5FA; transform: rotate(4deg); }
 :where(.legacy-public) .ab-provider-dialog-body { padding: 20px 22px 24px; }
@@ -253,7 +254,6 @@
   :where(.legacy-public) .ab-hero-content { max-width: 520px; }
 }
 @media (max-width: 560px) {
-  :where(.legacy-public) .ab-container { width: min(100% - 24px, 1200px); }
   :where(.legacy-public) .ab-header .ab-logo img { width: clamp(100px, 32vw, 130px); }
   :where(.legacy-public) .ab-header .ab-button { min-height: 38px; padding-inline: 9px; font-size: 11px; }
   :where(.legacy-public) .ab-header .ab-button svg { display: none; }

@@ -306,8 +306,12 @@ async function prepare(page: Page, role?: string) {
 
 test('the restored landing and sign-in pages use the original wordmark and teal buttons', async ({ page }) => {
   await prepare(page)
+  await page.setViewportSize({ width: 1920, height: 900 })
   await page.goto('/')
   await expect(page.getByRole('heading', { name: /When the road changes your plans/ })).toBeVisible()
+  const homepageGutter = await page.locator('.ab-hero').evaluate(hero => hero.getBoundingClientRect().left)
+  expect(homepageGutter).toBeCloseTo(24, 0)
+  await expect(page.locator('.ab-provider-image img').first()).toHaveAttribute('src', '/agianbutuan-wordmark.png')
   await expect(page.getByRole('banner').getByRole('img', { name: 'AgianButuan' })).toHaveAttribute('src', '/agianbutuan-wordmark.png')
   await expect(page.getByRole('combobox', { name: 'Demo role' })).toHaveCount(0)
   await expect(page.getByRole('banner').getByRole('link', { name: /^(Create account|Sign in)$/ })).toHaveText(['Create account', 'Sign in'])
@@ -335,17 +339,30 @@ test('the restored landing and sign-in pages use the original wordmark and teal 
   await expect(page.getByRole('heading', { name: /When the road changes your plans/ })).toBeVisible()
 })
 
-test('an approved representative sees their own saved photo on the landing page', async ({ page }) => {
+test('the landing page uses the same logo for every provider when signed in', async ({ page }) => {
   await prepare(page, 'PROVIDER')
+  const other = { ...provider, id: 'another-branch', name: 'Other tourism branch' }
+  await page.route('**/api/ag/providers', route => route.fulfill({ json: [provider, other] }))
+  let photoRequests = 0
   await page.route('**/api/ag/users/me/profile-picture', route => {
-    expect(route.request().headers().authorization).toBe('Bearer workspace-token')
+    photoRequests++
     return route.fulfill({ contentType: 'image/png', body: profilePicture })
   })
   await page.goto('/')
   const card = page.getByRole('article').filter({ has: page.getByRole('heading', { name: provider.name }) })
-  await expect(card.locator('img')).toHaveAttribute('src', /^blob:/)
+  const otherCard = page.getByRole('article').filter({ has: page.getByRole('heading', { name: other.name }) })
+  const dialog = page.getByRole('dialog')
+  await expect(card.locator('img')).toHaveAttribute('src', '/agianbutuan-wordmark.png')
+  await expect(card.locator('img')).toHaveCSS('object-fit', 'contain')
+  await expect(otherCard.locator('img')).toHaveAttribute('src', '/agianbutuan-wordmark.png')
   await card.getByRole('button', { name: 'View provider' }).click()
-  await expect(page.getByRole('dialog').locator('img')).toHaveAttribute('src', /^blob:/)
+  await expect(dialog.locator('img')).toHaveAttribute('src', '/agianbutuan-wordmark.png')
+  await dialog.getByRole('button', { name: 'Close provider details' }).click()
+  await expect(dialog).toBeHidden()
+  await otherCard.getByRole('button', { name: 'View provider' }).click()
+  await expect(dialog.locator('img')).toHaveAttribute('src', '/agianbutuan-wordmark.png')
+  await expect(dialog.locator('img')).toHaveCSS('object-fit', 'contain')
+  expect(photoRequests).toBe(0)
 })
 
 for (const [role, route, portal, heading, links] of [

@@ -1,7 +1,7 @@
 <script setup lang="ts">
 import { computed, onBeforeUnmount, onMounted, ref, type ObjectDirective } from 'vue'
 import { ArrowRight, ShieldCheck, MapPin, Clock3, X } from '@lucide/vue'
-import { imageTypes, money } from '~/utils/forms'
+import { money } from '~/utils/forms'
 import { api } from '~/utils/http'
 
 definePageMeta({ layout: 'legacy-public' })
@@ -31,12 +31,6 @@ type Provider = {
   description?: string
   services: { id: string; name: string; description: string; priceCents: number | null; priceUnit: string | null }[]
 }
-const categoryImages: Record<Category, string> = {
-  ACCOMMODATION: '/provider-0.webp',
-  FOOD_AND_DINING: '/provider-1.webp',
-  TOURS_AND_ACTIVITIES: '/provider-2.webp',
-  TRANSPORTATION_AND_RENTALS: '/provider-3.webp',
-}
 const providers = ref<Provider[]>([])
 const loadingProviders = ref(true)
 const providerError = ref('')
@@ -47,9 +41,6 @@ const filteredProviders = computed(() => selectedCategory.value === 'All categor
   : providers.value.filter(provider => categoryLabels[provider.category] === selectedCategory.value))
 const selectedProvider = ref<Provider | null>(null)
 const providerDialog = ref<HTMLDialogElement | null>(null)
-const session = useSessionStore()
-const ownPicture = ref<{ branchId: string; url: string }>()
-let disposed = false
 let scrollObserver: IntersectionObserver | undefined
 
 const vReveal: ObjectDirective<HTMLElement> = {
@@ -81,36 +72,9 @@ async function loadProviders() {
     loadingProviders.value = false
   }
 }
-async function loadOwnProviderPicture() {
-  await session.restore()
-  const account = session.user
-  if (disposed || account?.role !== 'PROVIDER' || account.approval !== 'APPROVED' || !account.branch?.id) return
-  const token = session.token
-  const picture = await session.request<Blob>('/users/me/profile-picture', { binary: true }).catch(() => undefined)
-  if (!disposed && token === session.token && picture && imageTypes.includes(picture.type)) {
-    ownPicture.value = { branchId: account.branch.id, url: URL.createObjectURL(picture) }
-  }
-}
 
-function clearOwnPicture() {
-  if (ownPicture.value) URL.revokeObjectURL(ownPicture.value.url)
-  ownPicture.value = undefined
-}
-
-function providerImage(provider: Provider) {
-  const picture = ownPicture.value
-  return picture?.branchId === provider.id ? picture.url : categoryImages[provider.category]
-}
-
-onMounted(() => {
-  void loadProviders()
-  void loadOwnProviderPicture()
-})
-onBeforeUnmount(() => {
-  disposed = true
-  scrollObserver?.disconnect()
-  clearOwnPicture()
-})
+onMounted(loadProviders)
+onBeforeUnmount(() => scrollObserver?.disconnect())
 
 function showProvider(provider: Provider) {
   selectedProvider.value = provider
@@ -206,7 +170,7 @@ function clearSelectedProvider() {
         <div class="ab-grid">
           <article v-for="provider in filteredProviders" :key="provider.id" v-reveal class="ab-provider ab-scroll-card">
             <div class="ab-provider-image">
-              <img :src="providerImage(provider)" alt="" @error="ownPicture?.branchId === provider.id && clearOwnPicture()">
+              <img class="ab-provider-logo" src="/agianbutuan-wordmark.png" alt="">
               <span class="ab-approved"><ShieldCheck :size="13" /> Approved</span>
             </div>
             <div class="ab-provider-body">
@@ -235,7 +199,7 @@ function clearSelectedProvider() {
         >
           <div v-if="selectedProvider" class="ab-provider-dialog-content">
             <div class="ab-provider-dialog-image">
-              <img :src="providerImage(selectedProvider)" alt="" @error="ownPicture?.branchId === selectedProvider.id && clearOwnPicture()">
+              <img class="ab-provider-logo" src="/agianbutuan-wordmark.png" alt="">
               <button type="button" class="ab-provider-dialog-close" aria-label="Close provider details" @click="closeProviderDialog">
                 <X :size="19" />
               </button>
