@@ -1,4 +1,10 @@
 /* Shared presentation for the four authenticated workspaces. */
+html:has(.role-portal),
+.role-portal .portal-sidebar-inner { scrollbar-width: none; }
+
+html:has(.role-portal)::-webkit-scrollbar,
+.role-portal .portal-sidebar-inner::-webkit-scrollbar { display: none; }
+
 .role-portal {
   --color-navy: #0d2e3d;
   --color-action: #16445b;
@@ -19,6 +25,7 @@
   --portal-shadow: 0 2px 8px rgb(13 46 61 / 4.5%);
 
   display: flex;
+  width: 100%;
   min-height: 100dvh;
   flex-direction: column;
   background: var(--color-page);
@@ -32,7 +39,7 @@
 
 .role-portal .portal-page-wrap {
   width: 100%;
-  padding-inline: clamp(12px, 2vw, 30px);
+  padding-inline: clamp(12px, 1.25vw, 24px);
 }
 
 .role-portal .portal-header-row {
@@ -1158,4 +1165,11 @@
   .role-portal .portal-menu-button { display: none; }
   .role-portal :is(.portal-navigation, .portal-navigation[data-expanded='true']) { display: flex; flex-direction: column; padding-block-end: 0; }
   .role-portal .portal-nav-profile { margin-top: auto; }
+}
+
+@media (min-width: 900px) and (max-height: 720px) {
+  .role-portal .portal-sidebar-inner { gap: 8px; padding-block: 10px; }
+  .role-portal .portal-account-summary { gap: 6px; padding-bottom: 10px; }
+  .role-portal .portal-account-summary .portal-avatar { width: 52px; height: 52px; }
+  .role-portal .portal-navigation { gap: 3px; }
 }
