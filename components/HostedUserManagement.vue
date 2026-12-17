@@ -100,21 +100,27 @@ onBeforeUnmount(() => { mounted = false })
 <template>
   <section class="portal-card portal-panel border grid gap-3" aria-labelledby="accounts-title">
     <h2 id="accounts-title" class="font-bold">Manage accounts</h2>
-    <div class="flex flex-wrap gap-2" role="group" aria-label="Account roles">
-      <button v-for="(label, role) in roleLabels" :key="role" type="button"
-        class="portal-filter-button"
-        :aria-pressed="selectedRole === role" aria-controls="account-role-list" :disabled="pending"
-        @click="selectedRole = role">{{ label }}</button>
-    </div>
-    <label class="grid max-w-lg gap-1.5 text-sm font-bold">
-      Search accounts
-      <input v-model="search" type="search" placeholder="Name or email" :disabled="pending"
-        class="portal-input min-h-11 min-w-0 w-full rounded-lg border border-line bg-white px-3 py-2 text-sm font-normal text-navy placeholder:text-ink">
-    </label>
-    <div class="flex flex-wrap gap-2" role="group" aria-label="Account status">
-      <button v-for="active in [true, false]" :key="String(active)" type="button" class="portal-filter-button"
-        :aria-pressed="activeAccounts === active" aria-controls="account-role-list" :disabled="pending"
-        @click="activeAccounts = active">{{ active ? 'Active' : 'Deactivated' }}</button>
+    <div class="flex flex-wrap items-end gap-x-3 gap-y-2">
+      <div class="flex flex-wrap gap-2" role="group" aria-label="Account roles">
+        <button v-for="(label, role) in roleLabels" :key="role" type="button"
+          class="portal-filter-button"
+          :aria-pressed="selectedRole === role" aria-controls="account-role-list" :disabled="pending"
+          @click="selectedRole = role">{{ label }}</button>
+      </div>
+      <div class="flex w-full min-w-0 items-end gap-2 sm:ms-auto sm:max-w-[19rem]">
+        <label class="grid min-w-0 flex-1 gap-1.5 text-sm font-bold">
+          Search accounts
+          <input v-model="search" type="search" placeholder="Name or email" :disabled="pending"
+            class="portal-input portal-filter-input">
+        </label>
+        <label class="grid w-32 shrink-0 gap-1.5 text-sm font-bold">
+          Account status
+          <select v-model="activeAccounts" class="portal-input portal-filter-input" aria-controls="account-role-list" :disabled="pending">
+            <option :value="true">Active</option>
+            <option :value="false">Deactivated</option>
+          </select>
+        </label>
+      </div>
     </div>
     <p v-if="status" role="status" class="text-sm text-emerald-800">{{ status }}</p>
     <section id="account-role-list" class="grid gap-2" aria-labelledby="account-role-title">

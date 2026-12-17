@@ -2018,15 +2018,15 @@ export default defineComponent({
     return <div class="portal-stack">
       {portalPageHeading(title, mode === 'coordinator' ? 'Review deadlines and work through requests assigned to you.' : 'Track the next step and separate booking outcomes.',
         mode === 'tourist' && <Button onClick={() => navigate(report ? 'Create coordination case' : 'Road disruptions')}>New coordination case</Button>)}
-      {monitoring && <div class={`${panel} grid gap-3`}>
-        <div class="max-w-lg"><Field label="Search cases">
-          <input type="search" class={`${input} min-w-0 font-normal`} placeholder="Case number, name, or incident"
-            value={caseMonitorSearch.value} onInput={event => { caseMonitorSearch.value = (event.currentTarget as HTMLInputElement).value }}/>
-        </Field></div>
+      {monitoring && <div class={`${panel} flex flex-wrap items-end gap-x-3 gap-y-2`}>
         <div class="flex flex-wrap gap-2" role="group" aria-label="Case status">
           {caseMonitorStatuses.map(option => <button key={option} type="button" class="portal-filter-button"
             aria-pressed={filter === option} onClick={() => { caseMonitorStatus.value = option }}>{option}</button>)}
         </div>
+        <Field label="Search cases" class="w-full sm:ms-auto sm:max-w-60">
+          <input type="search" class="portal-input portal-filter-input" placeholder="Case number, name, or incident"
+            value={caseMonitorSearch.value} onInput={event => { caseMonitorSearch.value = (event.currentTarget as HTMLInputElement).value }}/>
+        </Field>
       </div>}
       {!cases.length ? <div class={`${panel} grid gap-3`}>
         <Title text={mode === 'tourist' ? 'Report a disruption and link your verified reservations to get started.' : 'Cases will appear here as tourists submit reports and coordinators are assigned.'}>No cases yet</Title>
