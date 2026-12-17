@@ -233,6 +233,13 @@ type Offer = { id?: string; status?: string; time: string; extra: number; refund
 type Item = { id: string; bookingId?: string; activeBookingKey?: string | null; action: string; instructions?: string; stage: string; apiStatus?: string; offer?: Offer; reason?: string };
 type Case = { id: string; displayId?: string; apiStatus?: string; report: Report; items: Item[]; deadline: string; preferences: string; review: string; reason: string; coordinator: string; coordinatorId?: string; touristName?: string; authorized: boolean; payment: string; checkoutUrl?: string; completed: boolean; completedAt?: string; requiresAdminReview?: boolean; acknowledged: boolean; dispute: string; disputeId?: string; resolution: string; adjustment: number; payout: string; paidOutCents?: number; events: string[]; incidentUpdates?: string[]; quoteCents?: number; paymentAmountCents?: number; commissionCents?: number; earningsCents?: number; earningsOwnerId?: string; holdReason?: string };
 type Application = { id: number; apiId?: string; role: Role; name: string; email: string; status: string; reason: string; details: string; history: string[]; branch?: number; category?: string; score?: number; responses?: string[]; images?: string[]; references?: string[] };
+type AssignmentCoordinator = {
+  userId: string
+  available: boolean
+  payoutReady: boolean
+  affiliations?: string | null
+  linkUserId: { name: string; approval: string }
+}
 type Listing = { id: number; apiId?: string; branch: number; name: string; price: number | null; archived: boolean; description?: string; category?: string; priceUnit?: string };
 type BranchProfile = { apiId?: string; name: string; category: string; barangay: string; address: string; contact: string; hours: string; policy: string; description: string; bookingUrl?: string };
 
@@ -338,7 +345,6 @@ export default defineComponent({
     let reports: Report[] = []; const setReports = setter(() => reports, value => { reports = value })
     let providerRequests: any[] = []; const setProviderRequests = setter(() => providerRequests, value => { providerRequests = value })
     let coordinatorProfile: any = null; const setCoordinatorProfile = setter(() => coordinatorProfile, value => { coordinatorProfile = value })
-    let adminCoordinators: any[] = []; const setAdminCoordinators = setter(() => adminCoordinators, value => { adminCoordinators = value })
     let assessmentItems: { question: string; choices: string[] }[] = assessment.map(([question, first, second]) => ({ question, choices: [first, second] }))
     const setAssessmentItems = setter(() => assessmentItems, value => { assessmentItems = value })
     let demoResendProof = ''
@@ -729,17 +735,6 @@ export default defineComponent({
         } else if (current.role === 'ADMIN') {
           const rawApps = await session.request<any[]>('/admin/applications')
           setApplications(rawApps.map(mapApplication))
-          const coordinators = await session.request<any[]>('/admin/coordinators')
-          setAdminCoordinators(coordinators)
-          const available: Record<string, boolean> = {}
-          const ready: Record<string, boolean> = {}
-          coordinators.forEach((entry: any) => {
-            const name = entry.linkUserId?.name || entry.userId
-            available[name] = Boolean(entry.available)
-            ready[name] = Boolean(entry.payoutReady)
-          })
-          setAvailability(available)
-          setPayoutReady(ready)
         }
       } catch (error: any) {
         if (current.role === 'PROVIDER' || current.role === 'COORDINATOR') setApplications([])
@@ -905,7 +900,6 @@ export default defineComponent({
     return ''
   }
   const eligible = ownedBookings.filter(b => !bookingUnavailableReason(b))
-  const eligibleCoordinators = applications.filter(a => a.role === "Booking Coordinator" && a.status === "Approved" && availability[a.name] !== false);
   const fee = activeCase ? (activeCase.quoteCents ? activeCase.quoteCents / 100 : 50 + Math.max(0, activeCase.items.length - 1) * 30) : 0;
 
   function navigate(next: string) {
@@ -1791,7 +1785,7 @@ export default defineComponent({
           </article>
         })}
         {eligible.length > 0 && <>
-          {!eligibleCoordinators.length && <Note><strong>No eligible coordinator is available.</strong> You can still submit; an administrator can assign your case when someone becomes available.</Note>}
+          <Note>Coordinator availability and provider affiliations are checked when the case is assigned.</Note>
           <div class={`${panel} grid gap-4 sm:grid-cols-2`}>
             <Field label="Decision deadline (PHT)"><input class={input} name="deadline" type="datetime-local" defaultValue={dateInput(2)} required/></Field>
             <Field label="Preferences (optional)"><input class={input} name="preferences" placeholder="E.g. Any café time after 5 PM"/></Field>
@@ -1802,18 +1796,65 @@ export default defineComponent({
     </div>;
   }
 
-  function assignment(c: Case) {
-    const available = eligibleCoordinators.filter(a => a.name !== c.coordinator && a.apiId && availability[a.name] !== false && payoutReady[a.name] !== false);
-    setDialog({ title: c.coordinator ? "Reassign coordinator" : "Assign coordinator", body: <div class="grid gap-4">{!available.length ? <Note>No eligible coordinator is available. An approved coordinator must mark themselves available and payout-ready first.</Note> : <form class="grid gap-4" onSubmit={handle(async d => {
-      const chosen = available.find(entry => entry.apiId === f(d, 'coordinator'));
-      if (!chosen?.apiId) { setToast('Choose an eligible coordinator.'); return; }
-      try {
-        await session.request(`/cases/${c.id}/assign`, { method: 'PATCH', body: { coordinatorId: chosen.apiId, reason: c.coordinator ? 'Administrator reassignment' : 'Administrator assignment' } });
-        setDialog(null);
-        await refreshWorkspace();
-        setToast(`Coordinator assigned: ${chosen.name}. Tourist authorization is required before work resumes.`);
-      } catch (error: any) { setToast(error?.message || 'Could not assign the coordinator.'); }
-    })}><Note>{c.coordinator ? "The tourist must authorize the replacement before negotiations can resume. A confirmed payment is retained." : "Only approved, available and payout-ready coordinators appear here."}</Note><Field label="Coordinator"><select class={input} name="coordinator" required>{available.map(a => <option key={a.apiId} value={a.apiId}>{a.name}</option>)}</select></Field><Button type="submit">Save assignment</Button></form>}</div> });
+  async function assignment(c: Case) {
+    const title = hasCoordinator(c) ? 'Reassign coordinator' : 'Assign coordinator'
+    const providerIds = new Set<string>()
+    for (const item of c.items) {
+      const providerId = bookings.find(booking => booking.id === (item.bookingId || item.id))?.providerId
+      if (!providerId) {
+        setDialog({ title, body: <Note>Provider details are missing for a booking. Reload the case to check coordinator affiliations.</Note> })
+        return
+      }
+      providerIds.add(providerId)
+    }
+
+    const loadingDialog = { title, body: <p role="status">Checking coordinator availability and affiliations…</p> }
+    const token = session.token
+    setDialog(loadingDialog)
+    try {
+      const profiles = await session.request<AssignmentCoordinator[]>('/admin/coordinators')
+      if (dialog !== loadingDialog || session.token !== token) return
+      const available = profiles.filter(profile =>
+        profile.userId !== c.coordinatorId && profile.linkUserId?.approval === 'APPROVED' &&
+        profile.available && profile.payoutReady &&
+        !profile.affiliations?.split(',').some(id => providerIds.has(id.trim())))
+      if (!available.length) {
+        setDialog({ title, body: <Note>No approved, available, payout-ready coordinator without an affiliation to these branches was found.</Note> })
+        return
+      }
+
+      const assignmentDialog = { title, body: () => <form class="grid gap-4" onSubmit={handle(async d => {
+        const chosen = available.find(profile => profile.userId === f(d, 'coordinator'))
+        if (!chosen || apiBusy) return
+        setApiBusy(true)
+        try {
+          await session.request(`/cases/${c.id}/assign`, { method: 'PATCH', body: {
+            coordinatorId: chosen.userId,
+            reason: hasCoordinator(c) ? 'Administrator reassignment' : 'Administrator assignment',
+          } })
+          if (session.token !== token) return
+          if (dialog === assignmentDialog) setDialog(null)
+          await refreshWorkspace()
+          setToast(`Coordinator assigned: ${chosen.linkUserId.name}. Tourist authorization is required before work resumes.`)
+        } catch (error) {
+          if (session.token === token) setToast((error as Error).message || 'Could not assign the coordinator.')
+        } finally { setApiBusy(false) }
+      })}>
+        <Note>Coordinators affiliated with any branch in this case are excluded.</Note>
+        {hasCoordinator(c) && <p class="text-sm text-ink">The tourist must authorize the replacement before work resumes. A confirmed payment is retained.</p>}
+        <Field label="Coordinator"><select class={input} name="coordinator" required disabled={apiBusy}>
+          {available.map(profile => <option key={profile.userId} value={profile.userId}>{profile.linkUserId.name}</option>)}
+        </select></Field>
+        <Button type="submit" disabled={apiBusy}>Save assignment</Button>
+      </form> }
+      setDialog(assignmentDialog)
+    } catch (error) {
+      if (dialog !== loadingDialog || session.token !== token) return
+      setDialog({ title, body: <div class="grid gap-3">
+        <p role="alert">{(error as Error).message || 'Could not check coordinator affiliations.'}</p>
+        <div><Button kind="secondary" onClick={() => void assignment(c)}>Retry</Button></div>
+      </div> })
+    }
   }
 
   function checkout() {
@@ -1948,7 +1989,8 @@ export default defineComponent({
           <DisruptionEvidence class="portal-case-evidence" reportId={c.report.id} references={c.report.evidence}/>
         </div>
         <div class="portal-card-actions">
-          {mode === "admin" && !c.completed && <Button onClick={() => assignment(c)}>{c.coordinator ? "Reassign coordinator" : "Assign coordinator"}</Button>}
+          {mode === 'admin' && ['SUBMITTED', 'ASSIGNED', 'NEEDS_INFORMATION', 'AWAITING_PAYMENT', 'IN_PROGRESS'].includes(c.apiStatus || '') &&
+            <Button disabled={apiBusy} onClick={() => void assignment(c)}>{hasCoordinator(c) ? 'Reassign coordinator' : 'Assign coordinator'}</Button>}
           {mode === 'tourist' && canAssignCoordinator(c) && <Button disabled={apiBusy} onClick={() => void assignFromCase(c)}>Assign coordinator</Button>}
           {mode === 'tourist' && ['SUBMITTED', 'ASSIGNED', 'NEEDS_INFORMATION', 'AWAITING_PAYMENT'].includes(c.apiStatus || '') && c.payment !== 'Confirmed' &&
             <Button kind="secondary" disabled={apiBusy} onClick={() => confirm('Withdraw case?', 'The case will be withdrawn and its reservations released.', 'Withdraw case', async () => {

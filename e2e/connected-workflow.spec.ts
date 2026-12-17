@@ -1501,6 +1501,62 @@ test('admin case monitoring filters by status and searches across cases', async 
   await expect(caseAt(5)).toContainText('Needs more information')
 })
 
+test('admin assignment excludes coordinators affiliated with any branch in the case', async ({ page }) => {
+  await prepare(page, 'ADMIN')
+  const secondBranch = '46d87baa-3e79-46ca-90be-38c0759aed0e'
+  const current = { id: 'current-coordinator', name: 'Alex Cruz' }
+  const replacement = { id: 'replacement-coordinator', name: current.name }
+  const record = {
+    id: caseId, status: 'ASSIGNED', coordinatorId: current.id, coordinator: current,
+    report: { id: reportId, type: 'FLAT_TIRE', location: 'Butuan City', occurredAt: '2026-12-15T00:00:00Z' },
+    items: [booking, { ...booking, id: `${booking.id}-second`, providerId: secondBranch }]
+      .map(row => ({ id: `item-${row.id}`, booking: row, bookingId: row.id, status: 'PENDING', action: 'RESCHEDULE' })),
+  }
+  let replacementAffiliations = 'another-branch'
+  let assigned = false
+  await page.route('**/api/ag/admin/coordinators', route => route.fulfill({ json: [
+    { userId: current.id, name: current.name, affiliations: '' },
+    { userId: 'first-conflict', name: 'First branch conflict', affiliations: booking.providerId },
+    { userId: 'second-conflict', name: 'Second branch conflict', affiliations: `another-branch, ${secondBranch} ` },
+    { userId: replacement.id, name: replacement.name, affiliations: replacementAffiliations },
+  ].map(profile => ({ ...profile, available: true, payoutReady: true, linkUserId: { name: profile.name, approval: 'APPROVED' } })) }))
+  await page.route('**/api/ag/cases**', route => {
+    const request = route.request()
+    const path = new URL(request.url()).pathname
+    if (path === `/api/ag/cases/${caseId}/assign`) {
+      expect(request.method()).toBe('PATCH')
+      expect(request.postDataJSON()).toEqual({ coordinatorId: replacement.id, reason: 'Administrator reassignment' })
+      assigned = true
+      Object.assign(record, { coordinatorId: replacement.id, coordinator: replacement })
+      return route.fulfill({ json: record })
+    }
+    return route.fulfill({ json: path === '/api/ag/cases' ? [record] : path.endsWith('/history') ? {} : record })
+  })
+
+  await page.goto('/workspace/cases')
+  const reassign = page.getByRole('button', { name: 'Reassign coordinator', exact: true })
+  const dialog = page.getByRole('dialog', { name: 'Reassign coordinator' })
+  const picker = dialog.getByRole('combobox', { name: 'Coordinator' })
+  await reassign.click()
+  await expect(picker.getByRole('option')).toHaveCount(1)
+  await expect(picker).toHaveValue(replacement.id)
+  await dialog.getByRole('button', { name: 'Close dialog' }).click()
+
+  replacementAffiliations = secondBranch
+  await reassign.click()
+  await expect(dialog.getByText(/No approved, available, payout-ready coordinator/)).toBeVisible()
+  await expect(picker).toHaveCount(0)
+  expect(assigned).toBe(false)
+  await dialog.getByRole('button', { name: 'Close dialog' }).click()
+
+  replacementAffiliations = ''
+  await reassign.click()
+  await expect(picker).toHaveValue(replacement.id)
+  await dialog.getByRole('button', { name: 'Save assignment' }).click()
+  await expect(page.getByText(`Coordinator assigned: ${replacement.name}. Tourist authorization is required before work resumes.`)).toBeVisible()
+  expect(assigned).toBe(true)
+})
+
 for (const role of ['PROVIDER', 'COORDINATOR'] as const) {
   test(`pending ${role.toLowerCase()} can check approval but cannot open restricted workspace`, async ({ page }) => {
     await prepare(page, role)

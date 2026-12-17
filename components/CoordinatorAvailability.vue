@@ -48,7 +48,7 @@ async function save() {
     </fieldset>
     <fieldset class="grid gap-2" :disabled="busy">
       <legend class="mb-2 font-bold">Provider affiliations</legend>
-      <p class="text-ink">Select the branches you are affiliated with. The backend uses these when assigning cases.</p>
+      <p class="text-ink">Select the branches you are affiliated with. To avoid conflicts of interest, cases involving any of these branches are excluded from your assignments.</p>
       <p v-if="!choices.length">There are no branches to select.</p>
       <label v-for="provider in choices" :key="provider.id" class="flex items-center gap-2">
         <input v-model="form.providerAffiliations" type="checkbox" :value="provider.id"> {{ provider.name }}

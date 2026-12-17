@@ -38,15 +38,15 @@
 .role-portal .portal-header-row {
   display: grid;
   grid-template-columns: minmax(0, 1fr) auto;
-  min-height: 60px;
+  min-height: 56px;
   align-items: center;
   gap: clamp(8px, 1.6vw, 20px);
-  padding-block: 8px;
+  padding-block: 6px;
 }
 
 .role-portal .portal-page-location {
   font-family: var(--font-display);
-  font-size: clamp(1.4rem, 1.15rem + 1vw, 1.9rem);
+  font-size: clamp(1.05rem, .95rem + .55vw, 1.35rem);
   font-weight: 800;
   line-height: 1.2;
   overflow-wrap: anywhere;
@@ -1116,7 +1116,6 @@
 }
 
 @media (max-width: 540px) {
-  .role-portal .portal-header-row { min-height: 56px; }
   .role-portal .portal-stat-arrow { display: none; }
   .role-portal .portal-stat-icon svg { width: 16px; height: 16px; }
   .role-portal .portal-chart-bars { grid-template-columns: minmax(0, 1fr); grid-template-rows: none; align-content: start; margin-top: 16px; gap: 11px; }
