@@ -105,7 +105,6 @@ onBeforeUnmount(() => {
 
 <template>
   <section class="portal-stack" aria-label="Private conversations">
-    <header class="portal-page-heading"><h1>Messages</h1></header>
     <div class="portal-record-layout">
       <aside class="portal-inbox-list portal-card border" aria-label="Conversation list">
         <label v-if="threads.length" class="portal-inbox-search"><Search :size="16" aria-hidden="true" />

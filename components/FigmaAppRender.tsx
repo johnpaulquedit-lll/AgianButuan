@@ -187,14 +187,11 @@ function dashboardStats(stats: DashboardStat[]) {
   })}</div>
 }
 
-function portalPageHeading(heading: string, description: string, actions?: VNodeChild) {
-  return <header class="portal-page-heading">
-    <div>
-      <h1>{heading}</h1>
-      <p>{description}</p>
-    </div>
+function portalPageIntro(description: string, actions?: VNodeChild) {
+  return <div class="portal-page-intro">
+    <p>{description}</p>
     {actions}
-  </header>
+  </div>
 }
 
 function dashboardChart(title: string, counts: DashboardCount[], empty: string) {
@@ -271,6 +268,8 @@ const assessment = [
 const f = (data: FormData, key: string) => String(data.get(key) || "").trim();
 const handle = (run: (data: FormData) => void | Promise<void>) => (event: SubmitEvent) => { event.preventDefault(); void run(new FormData(event.currentTarget as HTMLFormElement)); };
 const endStages = ["Confirmed", "Declined", "Offer declined", "Withdrawn"];
+const applicationRoles = ['Booking Coordinator', 'Provider Representative'] as const
+const applicationStatuses = ['All statuses', 'Pending', 'Approved', 'Rejected'] as const
 const caseMonitorStatuses = ['All cases', 'Pending', 'Withdrawn', 'Successful', 'Completed'] as const
 const checkoutStates: Record<string, string> = { CREATING: 'Checking', PENDING: 'Checking', EXPIRED: 'Expired', FAILED: 'Failed' }
 type CheckoutAttempt = { status: string; checkoutUrl?: string | null; reference?: string }
@@ -313,7 +312,9 @@ export default defineComponent({
     let tourist = ''; const setTourist = setter(() => tourist, value => { tourist = value })
     let applications: Application[] = []; const setApplications = setter(() => applications, value => { applications = value })
     let identity = 0; const setIdentity = setter(() => identity, value => { identity = value })
-    let applicationId = 0; const setApplicationId = setter(() => applicationId, value => { applicationId = value })
+    const applicationRole = ref<(typeof applicationRoles)[number]>()
+    const applicationStatus = ref<(typeof applicationStatuses)[number]>('All statuses')
+    const applicationSelection = ref<string>()
     let bookingId = ''; const setBookingId = setter(() => bookingId, value => { bookingId = value })
     let bookings: Booking[] = []; const setBookings = setter(() => bookings, value => { bookings = value })
     let report: Report | null = null; const setReport = setter(() => report, value => { report = value })
@@ -595,6 +596,7 @@ export default defineComponent({
         evidenceDrafts.value = {}; evidenceRevisions.value = {}; reportFilter.value = ''
         reportLocation.value = ''; startNewReport.value = false; editingReportId.value = ''
         setSelected({}); setCaseId(''); setBookingId('')
+        applicationRole.value = undefined; applicationStatus.value = 'All statuses'; applicationSelection.value = undefined
         caseMonitorStatus.value = 'All cases'; caseMonitorSearch.value = ''
         checkoutErrors.value = {}
       }
@@ -726,9 +728,7 @@ export default defineComponent({
           }
         } else if (current.role === 'ADMIN') {
           const rawApps = await session.request<any[]>('/admin/applications')
-          const mappedApps = rawApps.map((entry: any, index: number) => mapApplication(entry, index))
-          setApplications(mappedApps)
-          if (mappedApps.length && !mappedApps.some(entry => entry.id === applicationId)) setApplicationId(mappedApps[0].id)
+          setApplications(rawApps.map(mapApplication))
           const coordinators = await session.request<any[]>('/admin/coordinators')
           setAdminCoordinators(coordinators)
           const available: Record<string, boolean> = {}
@@ -1406,7 +1406,7 @@ export default defineComponent({
   function registerBooking() {
     const approved = profiles.map((profile, index) => ({ ...profile, i: index }));
     return <div class="portal-stack">
-      {portalPageHeading('Register existing reservation', 'The provider still owns your original reservation. This registers it for verification only.')}
+      {portalPageIntro('The provider still owns your original reservation. This registers it for verification only.')}
       <form class={detailCard} onSubmit={handle(async d => {
       const token = session.token;
       if (apiBusy || !token) return;
@@ -1508,7 +1508,7 @@ export default defineComponent({
     }
 
     return <div class="portal-stack">
-      {portalPageHeading('My bookings', 'Register reservations you already made with local providers.',
+      {portalPageIntro('Register reservations you already made with local providers.',
         <Button onClick={() => navigate('Register reservation')}>Register existing reservation</Button>)}
       <Note>Your reservations stay with the provider. Verification does not change your booking.</Note>
       {!active.length && <div class={panel}>{ownedBookings.length ? 'No active bookings.' : 'No reservations registered yet.'}</div>}
@@ -1711,30 +1711,35 @@ export default defineComponent({
       </form>;
   }
 
+  function disruptionControls() {
+    if (!reports.length) return null
+    const selectedId = reports.find(entry => entry.id === reportFilter.value)?.id || ''
+    const unavailable = apiBusy || !!evidenceRemovals.value
+    return <div class="disruption-controls">
+      <div class="disruption-filter"><Field label="Saved disruption reports">
+        <select class={`${input} min-w-0`} value={selectedId} disabled={unavailable} onChange={event => {
+          const id = (event.currentTarget as HTMLSelectElement).value
+          const selectedReport = reports.find(entry => entry.id === id)
+          if (selectedReport) selectReport(selectedReport)
+          else reportFilter.value = ''
+        }}>
+          <option value="">All disruptions</option>
+          {reports.map(entry => <option key={entry.id} value={entry.id}>{entry.type} · {entry.place}{entry.resolved ? ' · Resolved' : ''}</option>)}
+        </select>
+      </Field></div>
+      <Button kind="secondary" disabled={unavailable} onClick={() => {
+        startNewReport.value = !startNewReport.value
+        reportFilter.value = ''
+        editingReportId.value = ''
+        reportLocation.value = ''
+      }}>{startNewReport.value ? 'Cancel new report' : 'Start a new report'}</Button>
+    </div>
+  }
+
   function roadDisruptions() {
     const filtered = reports.find(entry => entry.id === reportFilter.value)
-    const unavailable = apiBusy || !!evidenceRemovals.value
-    return <div class="portal-stack road-disruptions">
-      {portalPageHeading('Report road disruption', 'Tell your coordinator what happened and how it affects your arrival.',
-        !!reports.length && <div class="disruption-controls">
-          <div class="disruption-filter"><Field label="Saved disruption reports">
-            <select class={`${input} min-w-0`} value={filtered?.id || ''} disabled={unavailable} onChange={event => {
-              const id = (event.currentTarget as HTMLSelectElement).value
-              const selectedReport = reports.find(entry => entry.id === id)
-              if (selectedReport) selectReport(selectedReport)
-              else reportFilter.value = ''
-            }}>
-              <option value="">All disruptions</option>
-              {reports.map(entry => <option key={entry.id} value={entry.id}>{entry.type} · {entry.place}{entry.resolved ? ' · Resolved' : ''}</option>)}
-            </select>
-          </Field></div>
-          <Button kind="secondary" disabled={unavailable} onClick={() => {
-            startNewReport.value = !startNewReport.value
-            reportFilter.value = ''
-            editingReportId.value = ''
-            reportLocation.value = ''
-          }}>{startNewReport.value ? 'Cancel new report' : 'Start a new report'}</Button>
-        </div>)}
+    return <div class="portal-stack">
+      {portalPageIntro('Tell your coordinator what happened and how it affects your arrival.')}
       {(startNewReport.value || !reports.length) && disruptionReportForm(null)}
       {(filtered ? [filtered] : reports).map(entry => disruptionReportForm(entry))}
     </div>
@@ -1746,7 +1751,7 @@ export default defineComponent({
     const unavailable = ownedBookings.filter(b => bookingUnavailableReason(b))
     const canSubmit = !apiBusy && !bookingLoadError.value && report?.id && eligible.some(b => b.actions?.includes(selected[b.id]))
     return <div class="portal-stack">
-      {portalPageHeading('Create coordination case', 'Choose verified bookings and tell us what you need from each provider.',
+      {portalPageIntro('Choose verified bookings and tell us what you need from each provider.',
         <Button kind="secondary" disabled={apiBusy} onClick={refreshCaseBookings}>Refresh bookings</Button>)}
       {!report ? <Note><p>No disruption report yet.</p><Button onClick={() => navigate('Road disruptions')}>Report road disruption</Button></Note> :
         <section class={`${panel} grid gap-4`}>{reportDetails(report)}<DisruptionEvidence reportId={report.id} references={report.evidence}/></section>}
@@ -2003,7 +2008,7 @@ export default defineComponent({
     </ul>
   }
 
-  function caseQueue(mode: "tourist" | "coordinator" | "admin", title: string) {
+  function caseQueue(mode: "tourist" | "coordinator" | "admin") {
     const monitoring = mode === 'admin'
     const filter = caseMonitorStatus.value
     const query = caseMonitorSearch.value.trim().toLowerCase()
@@ -2016,17 +2021,18 @@ export default defineComponent({
     const groups = { Pending: [] as Case[], Withdrawn: [] as Case[], Successful: [] as Case[], 'Other closed cases': [] as Case[] }
     if (!monitoring) for (const entry of cases) groups[caseGroup(entry)].push(entry)
     return <div class="portal-stack">
-      {portalPageHeading(title, mode === 'coordinator' ? 'Review deadlines and work through requests assigned to you.' : 'Track the next step and separate booking outcomes.',
+      {portalPageIntro(mode === 'coordinator' ? 'Review deadlines and work through requests assigned to you.' : 'Track the next step and separate booking outcomes.',
         mode === 'tourist' && <Button onClick={() => navigate(report ? 'Create coordination case' : 'Road disruptions')}>New coordination case</Button>)}
       {monitoring && <div class={`${panel} flex flex-wrap items-end gap-x-3 gap-y-2`}>
         <div class="flex flex-wrap gap-2" role="group" aria-label="Case status">
           {caseMonitorStatuses.map(option => <button key={option} type="button" class="portal-filter-button"
             aria-pressed={filter === option} onClick={() => { caseMonitorStatus.value = option }}>{option}</button>)}
         </div>
-        <Field label="Search cases" class="w-full sm:ms-auto sm:max-w-60">
-          <input type="search" class="portal-input portal-filter-input" placeholder="Case number, name, or incident"
+        <label class="flex w-full min-w-0 items-center gap-2 text-sm font-bold sm:ms-auto sm:w-auto">
+          <span class="shrink-0">Search cases</span>
+          <input type="search" class="portal-input portal-filter-input sm:max-w-60" placeholder="Case number, name, or incident"
             value={caseMonitorSearch.value} onInput={event => { caseMonitorSearch.value = (event.currentTarget as HTMLInputElement).value }}/>
-        </Field>
+        </label>
       </div>}
       {!cases.length ? <div class={`${panel} grid gap-3`}>
         <Title text={mode === 'tourist' ? 'Report a disruption and link your verified reservations to get started.' : 'Cases will appear here as tourists submit reports and coordinators are assigned.'}>No cases yet</Title>
@@ -2050,11 +2056,10 @@ export default defineComponent({
     if (view === "My bookings") return myBookings();
     if (view === "Road disruptions") return roadDisruptions();
     if (view === "Create coordination case") return createCaseView();
-    if (view === "Coordination cases") return caseQueue("tourist", view);
+    if (view === "Coordination cases") return caseQueue("tourist");
     const reservationStatus = bookingStatusCounts(ownedBookings)
     return <div class="portal-dashboard">
-      {portalPageHeading(`Welcome, ${tourist.trim().split(/\s+/)[0]}.`,
-        'Track your reservations and get help when a road disruption changes your plans.',
+      {portalPageIntro('Track your reservations and get help when a road disruption changes your plans.',
         <Button onClick={() => navigate('Road disruptions')}>Report road disruption <Icon name="arrow" size={16}/></Button>)}
       {dashboardStats([
         { value: ownedBookings.length, label: 'Registered bookings', icon: 'ticket', open: () => navigate('My bookings') },
@@ -2118,9 +2123,9 @@ export default defineComponent({
   function coordinatorView() {
     if (!account && apiBusy) return <p class="text-sm text-ink" role="status">Loading coordinator workspace…</p>
     if (!isApproved) return view === 'Overview' ? <div class="portal-dashboard">{applicationState(account)}{coordinatorCommissionSummary()}<PortalCalendar/></div> : applicationState(account);
-    if (view === "Assigned cases") return caseQueue("coordinator", view);
+    if (view === "Assigned cases") return caseQueue("coordinator");
     if (view === "Availability") return <div class="portal-stack">
-      {portalPageHeading('Availability and payout readiness', 'Only approved, available coordinators can receive new assignments.')}
+      {portalPageIntro('Only approved, available coordinators can receive new assignments.')}
       <section class={panel}>
         {coordinatorProfile ? <CoordinatorAvailability profile={coordinatorProfile}
           providers={profiles.flatMap(profile => profile.apiId ? [{ id: profile.apiId, name: profile.name }] : [])}
@@ -2135,8 +2140,7 @@ export default defineComponent({
     const assigned = cases.filter(c => c.coordinator === coordinatorName);
     const caseCounts = coordinationDashboardCounts(assigned)
     return <div class="portal-dashboard">
-      {portalPageHeading('Coordinator overview',
-        'Review affected bookings, present provider options, and record final outcomes.',
+      {portalPageIntro('Review affected bookings, present provider options, and record final outcomes.',
         <Button onClick={() => navigate('Assigned cases')}>Open assigned cases <Icon name="arrow" size={16}/></Button>)}
       {dashboardStats([
         { value: assigned.length, label: 'Assigned cases', icon: 'file' },
@@ -2191,7 +2195,7 @@ export default defineComponent({
     if (view === "Service listings") {
       const services = providerServices.value;
       return <div class="portal-stack">
-        {portalPageHeading('Service listings', profile.name, <Button onClick={() => listingForm()}>Add service listing</Button>)}
+        {portalPageIntro(profile.name, <Button onClick={() => listingForm()}>Add service listing</Button>)}
         {providerServicesError.value && <Note><p role="alert">{providerServicesError.value}</p><Button kind="secondary" onClick={() => void refreshWorkspace()}>Reload listings</Button></Note>}
         {!services.length && !providerServicesError.value && <Note>No service listings yet. Add one to appear on the branch’s public profile.</Note>}
         {services.map(l => <section key={l.apiId || l.id} class={detailCard}>
@@ -2220,7 +2224,7 @@ export default defineComponent({
       const queue = bookings.filter(b => b.branch === branchIndex);
       const b = queue.find(b => b.id === bookingId) || queue[0];
       return <div class="portal-stack">
-        {portalPageHeading('Booking verification', 'Verify existing reservations for this branch only. Previously verified records remain accessible.')}
+        {portalPageIntro('Verify existing reservations for this branch only. Previously verified records remain accessible.')}
         {!b ? <Note>No reservations have been submitted to this branch yet.</Note> : <div class="portal-record-layout">
           <ul class="portal-record-list" aria-label="Reservations">{queue.map(x => <li key={x.id}>
             <button type="button" class="portal-record-row" aria-pressed={b.id === x.id} onClick={() => setBookingId(x.id)}>
@@ -2271,7 +2275,7 @@ export default defineComponent({
       const queue = cases.filter(c => items(c).length);
       const c = queue.find(c => c.id === activeCase?.id);
       return <div class="portal-stack">
-        {portalPageHeading('Provider requests', `Only requests for ${profile.name} are visible here.`)}
+        {portalPageIntro(`Only requests for ${profile.name} are visible here.`)}
         {!queue.length ? <Note>No requests yet. Your inbox will update when a coordinator sends a request for this branch.</Note> : <div class="portal-record-layout">
           <ul class="portal-record-list" aria-label="Provider request list">{queue.map(x => <li key={x.id}>
             <button type="button" class="portal-record-row" aria-pressed={x.id === c?.id} onClick={() => setCaseId(x.id)}>
@@ -2289,7 +2293,7 @@ export default defineComponent({
     }
     const reservationStatus = bookingStatusCounts(bookings.filter(booking => booking.branch === branchIndex))
     return <div class="portal-dashboard portal-branch-overview">
-      {portalPageHeading(profile.name, `${profile.category} · ${profile.address || profile.barangay}`,
+      {portalPageIntro(`${profile.category} · ${profile.address || profile.barangay}`,
         <Badge tone="green">Approved branch</Badge>)}
       {dashboardStats([
         { value: listings.filter(listing => listing.branch === branchIndex && !listing.archived).length, label: 'Active service listings', icon: 'file' },
@@ -2303,15 +2307,15 @@ export default defineComponent({
   }
 
   function adminView() {
-    if (view === "Cases") return caseQueue("admin", "Case monitoring");
-    if (view === "Accounts") return <div class="portal-stack">{portalPageHeading('Accounts', 'Review and manage account access.')}<HostedUserManagement/></div>;
+    if (view === "Cases") return caseQueue("admin");
+    if (view === "Accounts") return <div class="portal-stack">{portalPageIntro('Review and manage account access.')}<HostedUserManagement/></div>;
     if ((view === 'Overview' || view === 'Applications') && backendError) return <div class="portal-stack">
-      {portalPageHeading(view === 'Overview' ? 'Admin overview' : 'Applications', 'Administrator records could not be loaded.')}
+      {portalPageIntro('Administrator records could not be loaded.')}
       <p role="alert">{backendError}</p><div><Button kind="secondary" disabled={apiBusy} onClick={() => void refreshWorkspace()}>Retry</Button></div>
     </div>;
     if ((view === 'Overview' || view === 'Applications') && apiBusy) return <p role="status">Loading administrator records…</p>;
     if (view === "Overview") return <div class="portal-dashboard">
-      {portalPageHeading('Admin overview', 'Monitor applications and coordination activity.',
+      {portalPageIntro('Monitor applications and coordination activity.',
         <Button onClick={() => navigate('Applications')}>Review applications <Icon name="arrow" size={16}/></Button>)}
       {dashboardStats([
         { value: applications.filter(entry => entry.status === 'Pending').length, label: 'Pending review', icon: 'clock' },
@@ -2322,14 +2326,11 @@ export default defineComponent({
       {dashboardActivity('Coordination case progress', coordinationDashboardCounts(cases).chart, 'Submitted coordination cases will appear here by status.')}
     </div>;
     if (view === "Applications") {
-      const applicationsOverview = portalPageHeading('Applications', 'Review applicant documents, assessment results, and role permissions.')
-      if (!applications.length) return <div class="portal-dashboard">
-        {applicationsOverview}
-        <section class={`${panel} portal-dashboard-detail`}>
-          <div><h2>Application review</h2><p>{apiBusy ? 'Loading applications…' : 'No applications are available for review.'}</p></div>
-        </section>
-      </div>
-      const a = applications.find(x => x.id === applicationId) || applications[0];
+      const selectedRole = applicationRole.value ?? applicationRoles.find(option => applications.some(entry => entry.role === option)) ?? applicationRoles[0]
+      const selectedStatus = applicationStatus.value
+      const results = applications.filter(entry => entry.role === selectedRole &&
+        (selectedStatus === 'All statuses' || entry.status === selectedStatus))
+      const a = results.find(entry => (entry.apiId ?? String(entry.id)) === applicationSelection.value) || results[0]
       const decide = async (status: string, reason = '') => {
         if (!a?.apiId) { setToast('Application record ID is missing.'); return }
         const decision = status === 'Approved' ? 'APPROVED' : status === 'Rejected' ? 'REJECTED' : 'NEEDS_REVISION'
@@ -2337,18 +2338,32 @@ export default defineComponent({
         catch (error: any) { setToast(error?.message || 'Application decision could not be saved.'); }
       };
       return <div class="portal-dashboard">
-        {applicationsOverview}
-        <div class="portal-record-layout">
-          <div class="portal-record-list" aria-label="Application list">
-            {(['Booking Coordinator', 'Provider Representative'] as const).map(r => <section key={r}>
-              <h3 class="portal-record-group">{r === 'Booking Coordinator' ? 'Coordinators' : 'Provider representatives'}</h3>
-              <ul>{applications.filter(x => x.role === r).map(x => <li key={x.id}>
-                <button type="button" class="portal-record-row" aria-pressed={a.id === x.id} onClick={() => setApplicationId(x.id)}>
-                  <strong>{x.name}</strong><Badge>{x.status}</Badge>
-                </button>
-              </li>)}</ul>
-            </section>)}
+        {portalPageIntro('Review applicant documents, assessment results, and role permissions.')}
+        <div class={`${panel} flex flex-wrap items-center gap-x-3 gap-y-2`}>
+          <div class="flex flex-wrap gap-2" role="group" aria-label="Application roles">
+            {applicationRoles.map(option => <button key={option} type="button" class="portal-filter-button"
+              aria-pressed={selectedRole === option} onClick={() => { applicationRole.value = option }}>
+              {option === 'Booking Coordinator' ? 'Coordinator' : 'Provider'}
+            </button>)}
           </div>
+          <label class="flex min-w-0 items-center gap-2 text-sm font-bold sm:ms-auto">
+            <span class="shrink-0">Application status</span>
+            <select class="portal-input portal-filter-input max-w-36" value={selectedStatus} onChange={event => {
+              applicationStatus.value = (event.currentTarget as HTMLSelectElement).value as typeof selectedStatus
+            }}>
+              {applicationStatuses.map(option => <option key={option}>{option}</option>)}
+            </select>
+          </label>
+        </div>
+        {!a ? <p class={panel} role="status">No applications match these filters.</p> : <div class="portal-record-layout">
+          <ul class="portal-record-list" aria-label="Application list">
+            {results.map(x => <li key={x.apiId ?? x.id}>
+              <button type="button" class="portal-record-row" aria-pressed={a === x}
+                onClick={() => { applicationSelection.value = x.apiId ?? String(x.id) }}>
+                <strong>{x.name}</strong><Badge>{x.status}</Badge>
+              </button>
+            </li>)}
+          </ul>
           <section class={detailCard}>
             <header class="portal-card-header">
               <div><h2>{a.name}</h2><p class="portal-record-subtitle">{a.role} · {a.email}</p></div>
@@ -2374,11 +2389,11 @@ export default defineComponent({
               <Button kind="secondary" onClick={() => reasonDialog("Reject application", "Reason shared with applicant", reason => decide("Rejected", reason))}>Reject with reason</Button>
             </div>
           </section>
-        </div>
+        </div>}
       </div>;
     }
     if (view === 'Agreements') return <div class="portal-stack">
-      {portalPageHeading('Agreements', 'Review the current terms for each member role.')}
+      {portalPageIntro('Review the current terms for each member role.')}
       <section class={`${panel} grid gap-3`}>
         <AgreementSummary/>
       </section>
@@ -2390,7 +2405,7 @@ export default defineComponent({
     const payoutBlocked = !c?.completed || Boolean(c.holdReason || (c.dispute && !c.resolution) || reviewWindowOpen) || !c.earningsCents
     const refundable = c ? Math.max(0, (c.paymentAmountCents || c.quoteCents || 0) - Math.round(c.adjustment * 100)) / 100 : 0
     return <div class="portal-stack">
-      {portalPageHeading(view, disputes ? 'Open service disputes pause coordinator payout until a resolution is recorded.' : 'Review separate financial components and record manual test payouts.')}
+      {portalPageIntro(disputes ? 'Open service disputes pause coordinator payout until a resolution is recorded.' : 'Review separate financial components and record manual test payouts.')}
       {!queue.length ? <Note>{disputes ? 'No disputes filed.' : 'No confirmed test payments yet.'}</Note> : <div class="portal-record-layout">
         <ul class="portal-record-list" aria-label={disputes ? 'Dispute list' : 'Settlement list'}>{queue.map(x => <li key={x.id}>
           <button type="button" class="portal-record-row" aria-pressed={x.id === c?.id} onClick={() => setCaseId(x.id)}>
@@ -2441,6 +2456,24 @@ export default defineComponent({
         </div>}
       </div>}
     </div>;
+  }
+
+  function workspaceTitle() {
+    switch (view) {
+      case 'Overview': {
+        if (role === 'Administrator') return 'Admin overview'
+        if (role === 'Booking Coordinator') return 'Coordinator overview'
+        const firstName = (tourist || session.user?.name || '').trim().split(/\s+/)[0]
+        return role === 'Tourist' && firstName ? `Welcome, ${firstName}.` : 'Overview'
+      }
+      case 'Branch Overview': return isApproved && profiles[branchIndex]?.name || 'Branch Overview'
+      case 'Register reservation': return 'Register existing reservation'
+      case 'Road disruptions': return 'Report road disruption'
+      case 'Availability': return 'Availability and payout readiness'
+      case 'Requests': return 'Provider requests'
+      case 'Cases': return 'Case monitoring'
+      default: return view
+    }
   }
 
   const publicView = role === 'Public'
@@ -2501,7 +2534,10 @@ export default defineComponent({
         <div class="portal-workspace">
           <header class="portal-header">
             <div class="portal-page-wrap portal-header-row">
-              <p class="portal-page-location">{view}</p>
+              <div class="flex min-w-0 flex-wrap items-center gap-x-3 gap-y-2">
+                <h1 id="portal-page-title" class="portal-page-location">{workspaceTitle()}</h1>
+                {role === 'Tourist' && view === 'Road disruptions' && disruptionControls()}
+              </div>
               <div class="flex shrink-0 items-center gap-2">
                 {session.user && <PortalNotifications key={session.user.id}/>}
               </div>

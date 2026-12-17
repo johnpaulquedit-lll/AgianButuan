@@ -41,12 +41,14 @@
   min-height: 60px;
   align-items: center;
   gap: clamp(8px, 1.6vw, 20px);
+  padding-block: 8px;
 }
 
 .role-portal .portal-page-location {
   font-family: var(--font-display);
-  font-size: clamp(.875rem, .8rem + .25vw, 1rem);
+  font-size: clamp(1.4rem, 1.15rem + 1vw, 1.9rem);
   font-weight: 800;
+  line-height: 1.2;
   overflow-wrap: anywhere;
 }
 
@@ -278,7 +280,7 @@
   gap: var(--portal-gap);
 }
 
-.role-portal :is(.portal-page-heading, .portal-card-header) {
+.role-portal :is(.portal-page-intro, .portal-card-header) {
   display: flex;
   flex-wrap: wrap;
   align-items: flex-start;
@@ -286,21 +288,16 @@
   gap: 8px 14px;
 }
 
-.role-portal .portal-page-heading > div:first-child {
-  min-width: 0;
-}
-
-.role-portal :is(.portal-page-heading h1, .portal-card-header h2, .portal-card-header h3, .portal-case-outcomes h2) {
+.role-portal :is(.portal-card-header h2, .portal-card-header h3, .portal-case-outcomes h2) {
   font-family: var(--font-display);
   font-weight: 800;
   line-height: 1.2;
 }
 
-.role-portal .portal-page-heading h1 { font-size: clamp(1.4rem, 1.15rem + 1vw, 1.9rem); }
 .role-portal .portal-card-header h2 { font-size: clamp(1.125rem, 1rem + .55vw, 1.5rem); }
 .role-portal .portal-card-header h3 { font-size: 1rem; }
 
-.role-portal .portal-page-heading p {
+.role-portal .portal-page-intro p {
   max-width: 65ch;
 }
 
@@ -716,8 +713,6 @@
 .role-portal .portal-filter-input:disabled { opacity: .55; }
 
 .role-portal .portal-record-layout { align-items: start; }
-.role-portal .road-disruptions > .portal-page-heading { align-items: center; }
-.role-portal .road-disruptions > .portal-page-heading > div:first-child { flex: 1 1 19rem; }
 .role-portal .disruption-controls {
   display: flex;
   flex: 1 1 24rem;
@@ -732,7 +727,7 @@
 .role-portal .portal-case-summary h2 { font-size: clamp(1.25rem, 1.08rem + .65vw, 1.65rem); }
 .role-portal .portal-case-outcomes h2 { font-size: 1.125rem; }
 
-.role-portal .portal-page-heading p,
+.role-portal .portal-page-intro p,
 .role-portal .portal-case-outcomes header > p,
 .role-portal .portal-record-subtitle,
 .role-portal .portal-case-location {
@@ -741,7 +736,6 @@
   line-height: 1.45;
 }
 
-.role-portal .portal-page-heading p,
 .role-portal .portal-case-outcomes header > p,
 .role-portal .portal-card-header .portal-record-subtitle { margin-top: 4px; }
 

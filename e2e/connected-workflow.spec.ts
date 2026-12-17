@@ -373,7 +373,8 @@ for (const [role, route, portal, heading, links] of [
     await expect(accountSummary.getByText(account.name, { exact: true })).toBeVisible()
     await expect(accountSummary.getByText(account.email, { exact: true })).toBeVisible()
     expect((await sidebar.boundingBox())!.x).toBeLessThan((await header.boundingBox())!.x)
-    await expect(page.getByRole('heading', { name: heading, level: 1 })).toBeVisible()
+    await expect(header.getByRole('heading', { name: heading, level: 1 })).toBeVisible()
+    await expect(page.getByRole('heading', { level: 1 })).toHaveCount(1)
     const calendar = page.getByRole('region', { name: 'Calendar' })
     await expect(calendar.getByText('Thursday, December 17, 2026')).toBeVisible()
     await expect(calendar.getByText('4:04:00 AM PHT')).toBeVisible()
@@ -409,12 +410,15 @@ for (const [role, route, portal, heading, links] of [
     await expect(openMenu).toBeFocused()
     await openMenu.click()
     await inactiveSection.click()
-    await expect(header.locator('.portal-page-location')).toHaveText(links[1])
+    await expect(header.getByRole('heading', { name: links[1], level: 1 })).toBeVisible()
+    await expect(page.getByRole('heading', { level: 1 })).toHaveCount(1)
     await expect(nav).toBeHidden()
     await openMenu.click()
     await nav.getByRole('link', { name: 'Profile', exact: true }).click()
     await expect(page).toHaveURL(/\/workspace\/profile$/)
     await expect(profile).toBeFocused()
+    await expect(header.getByRole('heading', { name: 'Profile', level: 1 })).toBeVisible()
+    await expect(page.getByRole('heading', { level: 1 })).toHaveCount(1)
     const sidebarHeight = await sidebar.evaluate(element => element.getBoundingClientRect().height)
     const menuRowHeight = await sidebar.locator('.portal-sidebar-inner').evaluate(element => element.getBoundingClientRect().height)
     expect(sidebarHeight).toBeCloseTo(menuRowHeight, 0)
@@ -1541,16 +1545,35 @@ test('admin can approve a pending provider that is not yet in the public directo
   let decision: unknown
   await page.route('**/api/ag/admin/applications**', route => {
     if (route.request().method() === 'PATCH') {
+      expect(new URL(route.request().url()).pathname).toBe('/api/ag/admin/applications/provider-applicant')
       decision = route.request().postDataJSON()
       return route.fulfill({ json: {} })
     }
-    return route.fulfill({ json: [{
-      id: 'provider-applicant', name: 'New provider', email: 'new@example.test', role: 'PROVIDER',
-      approval: 'PENDING', branch: { id: 'not-public-yet', name: 'New branch', barangay: 'Libertad' },
-      linkedProfessionalApplicationUserId: { status: 'PENDING' },
-    }] })
+    return route.fulfill({ json: [
+      { id: 'coordinator-1', name: 'Approved coordinator', role: 'COORDINATOR', approval: 'APPROVED' },
+      { id: 'coordinator-2', name: 'Rejected coordinator', role: 'COORDINATOR', approval: 'REJECTED' },
+      { id: 'coordinator-3', name: 'Coordinator revision', role: 'COORDINATOR', linkedProfessionalApplicationUserId: { status: 'NEEDS_REVISION' } },
+      { id: 'provider-applicant', name: 'New provider', email: 'new@example.test', role: 'PROVIDER',
+        approval: 'PENDING', branch: { id: 'not-public-yet', name: 'New branch', barangay: 'Libertad' } },
+    ] })
   })
   await page.goto('/workspace/applications')
+  const roles = page.getByRole('group', { name: 'Application roles' })
+  const filters = page.getByRole('combobox', { name: 'Application status' })
+  const list = page.getByRole('list', { name: 'Application list' })
+  await expect(list.getByRole('button', { name: /Coordinator revision/ })).toBeVisible()
+  await expect(list.getByRole('button', { name: /New provider/ })).toHaveCount(0)
+  await filters.selectOption('Approved')
+  await expect(list.getByRole('button')).toHaveCount(1)
+  await expect(page.getByRole('heading', { name: 'Approved coordinator' })).toBeVisible()
+  await filters.selectOption('Rejected')
+  await expect(list.getByRole('button')).toHaveCount(1)
+  await expect(page.getByRole('heading', { name: 'Rejected coordinator' })).toBeVisible()
+  await roles.getByRole('button', { name: 'Provider' }).click()
+  await expect(page.getByText('No applications match these filters.')).toBeVisible()
+  await expect(page.getByRole('heading', { name: 'Rejected coordinator' })).toHaveCount(0)
+  await filters.selectOption('Pending')
+  await expect(page.getByRole('heading', { name: 'New provider' })).toBeVisible()
   await page.getByRole('button', { name: 'Approve', exact: true }).click()
   await page.getByRole('dialog', { name: 'Approve this application?' }).getByRole('button', { name: 'Approve application' }).click()
   await expect.poll(() => decision).toEqual({ decision: 'APPROVED', reason: 'Approved after administrative review.' })

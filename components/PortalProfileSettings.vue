@@ -101,8 +101,7 @@ async function save() {
 </script>
 
 <template>
-  <section id="portal-profile" class="portal-stack" aria-labelledby="portal-profile-title" tabindex="-1">
-    <header class="portal-page-heading"><h1 id="portal-profile-title">Profile</h1></header>
+  <section id="portal-profile" class="portal-stack" aria-labelledby="portal-page-title" tabindex="-1">
     <div class="portal-card portal-panel portal-settings border">
       <section class="portal-profile-picture-section" aria-label="Profile picture">
         <slot name="picture" />
